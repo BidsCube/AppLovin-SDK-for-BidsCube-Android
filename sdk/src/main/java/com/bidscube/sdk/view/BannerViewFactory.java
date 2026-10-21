@@ -3,6 +3,8 @@ package com.bidscube.sdk.view;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
@@ -12,6 +14,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import com.bidscube.sdk.video.TelevisionDetector;
 import com.bidscube.sdk.utils.CompanionUrlSafety;
 import com.bidscube.sdk.utils.SDKLogger;
 
@@ -75,7 +78,34 @@ public class BannerViewFactory {
                     + " imgs=" + BannerHtmlPreparer.countImgTags(finalHtml));
             webView.loadDataWithBaseURL("https://adcontent.local/", finalHtml, "text/html", "utf-8", null);
         });
+        applyTelevisionFocusIfNeeded(context, webView);
         return webView;
+    }
+
+    /**
+     * On Leanback/TV, put the banner into the D-pad focus chain with a visible focus ring.
+     * Does not stretch creatives or change phone focus behavior. Same rule as direct BidsCube SDK.
+     */
+    private static void applyTelevisionFocusIfNeeded(Context context, WebView webView) {
+        try {
+            if (!TelevisionDetector.isTelevision(context)) {
+                return;
+            }
+            webView.setFocusable(true);
+            webView.setFocusableInTouchMode(true);
+            GradientDrawable focused = new GradientDrawable();
+            focused.setColor(Color.TRANSPARENT);
+            focused.setStroke(
+                    (int) (3 * context.getResources().getDisplayMetrics().density + 0.5f),
+                    Color.WHITE);
+            GradientDrawable normal = new GradientDrawable();
+            normal.setColor(Color.TRANSPARENT);
+            StateListDrawable states = new StateListDrawable();
+            states.addState(new int[]{android.R.attr.state_focused}, focused);
+            states.addState(new int[]{}, normal);
+            webView.setForeground(states);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void configureSettings(WebView webView) {

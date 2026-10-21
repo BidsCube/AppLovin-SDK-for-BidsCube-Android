@@ -13,6 +13,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.FrameLayout;
 
 import com.bidscube.sdk.AdDisplayManager;
@@ -99,16 +100,34 @@ public class FullscreenVideoAdActivity extends Activity implements FullscreenAdH
         if (isFinishing()) {
             return;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        if (pauseHandler != null) {
+            pauseHandler.run();
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(R.string.bidscube_reward_leave_title)
                 .setMessage(R.string.bidscube_reward_leave_message)
-                .setNegativeButton(R.string.bidscube_reward_leave_stay, (dialog, which) -> dialog.dismiss())
-                .setPositiveButton(R.string.bidscube_reward_leave_exit, (dialog, which) -> {
+                .setNegativeButton(R.string.bidscube_reward_leave_stay, (d, which) -> resumeAfterRewardConfirm())
+                .setPositiveButton(R.string.bidscube_reward_leave_exit, (d, which) -> {
                     if (onLeave != null) {
                         onLeave.run();
                     }
                 })
-                .show();
+                .setOnCancelListener(d -> resumeAfterRewardConfirm())
+                .create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnShowListener(shown -> {
+            Button stay = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            if (stay != null) {
+                stay.requestFocus();
+            }
+        });
+        dialog.show();
+    }
+
+    private void resumeAfterRewardConfirm() {
+        if (!forfeited && resumeHandler != null) {
+            resumeHandler.run();
+        }
     }
 
     public void debug(String line) {

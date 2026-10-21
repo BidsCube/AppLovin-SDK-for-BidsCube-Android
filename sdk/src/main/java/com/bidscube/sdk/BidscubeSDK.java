@@ -277,6 +277,19 @@ public class BidscubeSDK {
      * @param position Ad position (ABOVE_THE_FOLD, BELOW_THE_FOLD, HEADER, FOOTER,
      *                 SIDEBAR, UNKNOWN)
      */
+    /**
+     * QA / host override for video dialog mode. Same contract as direct BidsCube SDK.
+     * Default is {@link com.bidscube.sdk.video.VideoTvPolicy.FullscreenPolicy#AUTO}
+     * (fullscreen on Android TV; position-based on phones).
+     */
+    public static void setVideoFullscreenPolicy(com.bidscube.sdk.video.VideoTvPolicy.FullscreenPolicy policy) {
+        com.bidscube.sdk.video.VideoTvPolicy.setFullscreenPolicy(policy);
+    }
+
+    public static com.bidscube.sdk.video.VideoTvPolicy.FullscreenPolicy getVideoFullscreenPolicy() {
+        return com.bidscube.sdk.video.VideoTvPolicy.getFullscreenPolicy();
+    }
+
     public static void setAdPosition(AdPosition position) {
         checkInitialization();
         sdkInstance.setAdPosition(position);

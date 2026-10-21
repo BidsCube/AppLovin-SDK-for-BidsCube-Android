@@ -8,7 +8,6 @@ import android.os.Looper;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.util.Log;
 import android.util.TypedValue;
@@ -67,6 +66,9 @@ import com.bidscube.sdk.view.VideoSkipCloseOverlay;
 import com.bidscube.sdk.view.VideoSkipControlOverlay;
 import com.bidscube.sdk.video.FullscreenPostVideoAction;
 import com.bidscube.sdk.video.FullscreenVideoSessionController;
+import com.bidscube.sdk.video.TelevisionDetector;
+import com.bidscube.sdk.video.VideoTvPolicy;
+import com.bidscube.sdk.view.TvRemoteChrome;
 import com.bidscube.sdk.view.VideoEndCardOverlay;
 import com.bidscube.sdk.view.VideoHtmlCompanionOverlay;
 import com.bumptech.glide.Glide;
@@ -652,18 +654,17 @@ public class AdDisplayManager {
     private Button buildFullscreenChipCloseControl(Runnable onDismiss) {
         Button btn = new Button(context);
         btn.setText("✕");
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, TvRemoteChrome.isTelevision(context) ? 16 : 14);
         btn.setTextColor(Color.WHITE);
         btn.setAllCaps(false);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x99000000);
-        bg.setCornerRadius(overlayDp(context, 18));
-        btn.setBackground(bg);
-        int padH = overlayDp(context, 10);
-        int padV = overlayDp(context, 4);
+        btn.setBackground(TvRemoteChrome.chipBackground(context, false));
+        int padH = overlayDp(context, TvRemoteChrome.isTelevision(context) ? 16 : 10);
+        int padV = overlayDp(context, TvRemoteChrome.isTelevision(context) ? 10 : 4);
         btn.setPadding(padH, padV, padH, padV);
-        btn.setMinWidth(overlayDp(context, 36));
-        btn.setMinHeight(overlayDp(context, 36));
+        int min = overlayDp(context, TvRemoteChrome.controlMinHeightDp(context));
+        btn.setMinWidth(min);
+        btn.setMinHeight(min);
+        TvRemoteChrome.applyFocusableChip(btn);
         btn.setContentDescription(context.getString(R.string.bidscube_cd_close_ad));
         btn.setOnClickListener(v -> {
             if (onDismiss != null) {
@@ -712,6 +713,9 @@ public class AdDisplayManager {
         lp.setMargins(m, m, m, m);
         host.addView(close, lp);
         close.bringToFront();
+        if (TvRemoteChrome.isTelevision(host.getContext())) {
+            close.requestFocus();
+        }
     }
 
     /**
@@ -1625,10 +1629,9 @@ public class AdDisplayManager {
             VastParser.analyzeVast(adm);
             String vastRedirectUrl = VastParser.getClickThroughUrl(adm);
 
-            if (effectivePosition == AdPosition.FULL_SCREEN
-                    || format == VideoAdFormat.INTERSTITIAL
-                    || format == VideoAdFormat.REWARDED) {
-                SDKLogger.d(TAG, "Fullscreen video ad (position=" + effectivePosition + ", format=" + format + ")");
+            if (VideoTvPolicy.shouldPresentFullscreen(dialogActivity, effectivePosition)) {
+                SDKLogger.d(TAG, "Fullscreen video ad (position=" + effectivePosition + ", format=" + format
+                        + ", tv=" + TelevisionDetector.isTelevision(dialogActivity) + ")");
                 displayFullscreenVideoAd(placementId, adm, format, callback, dialogActivity);
                 return;
             }

@@ -1,6 +1,6 @@
 # Bidscube SDK — error codes
 
-**SDK 1.2.17+**
+**SDK 1.2.18+**
 
 When an ad request or display fails, the SDK invokes `AdCallback.onAdFailed(placementId, errorCode, errorMessage)`.  
 All `errorMessage` strings are **English** and safe to log or forward to mediation adapters.

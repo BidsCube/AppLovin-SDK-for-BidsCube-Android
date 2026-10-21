@@ -53,6 +53,10 @@ public final class VideoSkipControlOverlay {
             skipButton.setVisibility(View.VISIBLE);
             skipButton.setAlpha(0f);
             skipButton.animate().alpha(0.85f).setDuration(200L).start();
+            TvRemoteChrome.applyFocusableChip(skipButton);
+            if (TvRemoteChrome.isTelevision(skipButton.getContext())) {
+                skipButton.requestFocus();
+            }
             if (skipListener != null) {
                 skipListener.onSkipAvailable();
             }
@@ -65,21 +69,24 @@ public final class VideoSkipControlOverlay {
 
         countdownView = new TextView(context);
         styleChip(context, countdownView);
-        countdownView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        countdownView.setTextSize(TypedValue.COMPLEX_UNIT_SP, TvRemoteChrome.controlTextSp(context));
         countdownView.setTextColor(Color.WHITE);
         countdownView.setGravity(Gravity.CENTER);
-        countdownView.setMinHeight(dp(context, 36));
-        countdownView.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
+        countdownView.setFocusable(false);
+        countdownView.setMinHeight(dp(context, TvRemoteChrome.controlMinHeightDp(context)));
+        int padH = dp(context, TvRemoteChrome.controlPaddingHDp(context));
+        countdownView.setPadding(padH, dp(context, 8), padH, dp(context, 8));
 
         skipButton = new Button(context);
         styleChip(context, skipButton);
         skipButton.setText("Skip");
-        skipButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        skipButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, TvRemoteChrome.controlTextSp(context));
         skipButton.setTextColor(Color.WHITE);
         skipButton.setAllCaps(false);
-        skipButton.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
-        skipButton.setMinHeight(dp(context, 36));
+        skipButton.setPadding(padH, dp(context, 8), padH, dp(context, 8));
+        skipButton.setMinHeight(dp(context, TvRemoteChrome.controlMinHeightDp(context)));
         skipButton.setVisibility(View.GONE);
+        skipButton.setFocusable(false);
         skipButton.setOnClickListener(v -> {
             if (skipListener != null) {
                 skipListener.onSkipRequested();

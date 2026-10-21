@@ -6,6 +6,16 @@ All notable changes to the Bidscube Android SDK and AppLovin MAX adapter are doc
 
 ---
 
+## [1.2.18] - 2026-10-21
+
+### Added
+
+- **Android TV:** Leanback / television / Fire TV detection. Video interstitials and rewarded ads stay fullscreen; other video positions also open fullscreen on TV (`VideoTvPolicy.AUTO`).
+- **Remote focus:** Skip, Close, and the rewarded leave-confirm default to D-pad focus. The video surface does not take focus. Controls are larger on TV.
+- SDK manifest marks `android.hardware.touchscreen` and `android.software.leanback` as not required. `LEANBACK_LAUNCHER` stays in the host app.
+
+---
+
 ## [1.2.17] - 2026-10-06
 
 ### Fixed

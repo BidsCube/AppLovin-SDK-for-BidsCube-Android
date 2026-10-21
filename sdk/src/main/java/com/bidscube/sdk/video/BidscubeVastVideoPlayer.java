@@ -13,14 +13,23 @@ public abstract class BidscubeVastVideoPlayer extends FrameLayout {
 
     public BidscubeVastVideoPlayer(Context context) {
         super(context);
+        blockRemoteFocusOnSurface();
     }
 
     public BidscubeVastVideoPlayer(Context context, AttributeSet attrs) {
         super(context, attrs);
+        blockRemoteFocusOnSurface();
     }
 
     public BidscubeVastVideoPlayer(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
+        blockRemoteFocusOnSurface();
+    }
+
+    /** Player surface must not take D-pad focus away from Skip / Close. */
+    private void blockRemoteFocusOnSurface() {
+        setFocusable(false);
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
     }
 
     public abstract void playVast(String vastTag, boolean isUrl);
