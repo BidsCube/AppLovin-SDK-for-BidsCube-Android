@@ -129,17 +129,14 @@ public class BidscubeMediationAdapter
             }
 
             final String appId = parameters.getServerParameters().getString("app_id");
-            log("Initializing Bidscube SDK with app id: " + appId + "...");
-            diag("initialize: server app_id=" + appId);
-
-            if (appId == null || appId.isEmpty()) {
-                log("Bidscube SDK initialization failed: app_id is null or empty");
-                diag("initialize: FAILURE app_id missing");
-                status = MaxAdapter.InitializationStatus.INITIALIZED_FAILURE;
-                lastInitError = "App id is null or empty";
-                completePendingInitializations();
-                return;
+            final boolean hasAppId = appId != null && !appId.isEmpty();
+            if (hasAppId) {
+                log("Initializing Bidscube SDK with app id: " + appId + "...");
+            } else {
+                log("MAX server parameter app_id is empty. Continuing initialization with the Android package name. "
+                        + "SSP requests use the MAX Placement ID and bundle, not app_id.");
             }
+            diag("initialize: server app_id=" + (hasAppId ? appId : "<empty>"));
 
             Context context = activity != null ? activity.getApplicationContext() : getApplicationContext();
             if (context == null) {
@@ -161,7 +158,9 @@ public class BidscubeMediationAdapter
                         .enableDebugMode(false)
                         .defaultAdTimeout(30000)
                         .defaultAdPosition("UNKNOWN");
-                configBuilder.appId(appId);
+                if (hasAppId) {
+                    configBuilder.appId(appId);
+                }
                 if (requestAuthority != null && !requestAuthority.isEmpty()) {
                     configBuilder.adRequestAuthority(requestAuthority);
                 }
@@ -188,7 +187,9 @@ public class BidscubeMediationAdapter
                 BidscubeSDK.initialize(context, config, new InitializationCallback() {
                     @Override
                     public void onInitialized() {
-                        log("Bidscube SDK successfully initialized with app id: " + appId);
+                        log(hasAppId
+                                ? "Bidscube SDK successfully initialized with app id: " + appId
+                                : "Bidscube SDK successfully initialized without MAX app_id");
                         diag("initialize: BidscubeSDK ready; isInitialized=" + BidscubeSDK.isInitialized());
                         sdkInitComplete.set(true);
                         status = MaxAdapter.InitializationStatus.INITIALIZED_SUCCESS;

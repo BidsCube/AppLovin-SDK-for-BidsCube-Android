@@ -6,6 +6,14 @@ All notable changes to the Bidscube Android SDK and AppLovin MAX adapter are doc
 
 ---
 
+## [1.2.19] - 2026-10-21
+
+### Fixed
+
+- **MAX `app_id` is optional.** An empty server parameter no longer fails adapter initialization. SSP requests already use the MAX Placement ID as `id` and the Android package name as `bundle`. A set `app_id` is still passed to `SDKConfig.Builder.appId(...)` and does not replace the package `bundle`.
+
+---
+
 ## [1.2.18] - 2026-10-21
 
 ### Added

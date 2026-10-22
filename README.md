@@ -1,6 +1,6 @@
 # Bidscube SDK for Android
 
-**SDK 1.2.18** · **AppLovin MAX adapter 1.2.18**
+**SDK 1.2.19** · **AppLovin MAX adapter 1.2.19**
 
 Android SDK and **AppLovin MAX** adapter for BidCube demand. Choose **one** adapter artifact for your video mode (see [Android AAR modes](#android-aar-modes)); each bundles the matching BidCube SDK runtime and the MAX adapter (`BidscubeMediationAdapter`).
 
@@ -13,11 +13,11 @@ Android SDK and **AppLovin MAX** adapter for BidCube demand. Choose **one** adap
 - **Android** minSdk **24+**
 - **Gradle** with `google()` and `mavenCentral()`
 - **AppLovin MAX:** `com.applovin:applovin-sdk` **13.0.x** (adapter built against 13.0.0; newer 13.x often works)
-- **Adapter:** one of `com.bidscube:applovin-bidscube-max-adapter-*` at **1.2.18** (see [Android AAR modes](#android-aar-modes))
+- **Adapter:** one of `com.bidscube:applovin-bidscube-max-adapter-*` at **1.2.19** (see [Android AAR modes](#android-aar-modes))
 - **JDK 17** and **Android SDK** for building this repo
 - **Permissions:** `INTERNET`, `ACCESS_NETWORK_STATE`
 
-In MAX, set **Server Parameters** `app_id` and the MAX **Placement ID** per ad unit (see below).
+In MAX, set the **Placement ID** per ad unit. Server parameter **`app_id`** is optional and is not sent on SSP requests (see below).
 
 ---
 
@@ -32,7 +32,7 @@ Add **AppLovin MAX** and **one** Bidscube adapter line for your chosen video mod
 ```kotlin
 dependencies {
     implementation("com.applovin:applovin-sdk:13.0.0@aar")
-    implementation("com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.18@aar")
+    implementation("com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.19@aar")
 }
 ```
 
@@ -41,7 +41,7 @@ dependencies {
 ```groovy
 dependencies {
     implementation 'com.applovin:applovin-sdk:13.0.0@aar'
-    implementation 'com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.18@aar'
+    implementation 'com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.19@aar'
 }
 ```
 
@@ -64,7 +64,18 @@ Follow AppLovin’s guide for custom SDK networks:
    - **Network Type:** SDK  
    - **Name:** Bidscube (or your label)  
    - **Android Adapter Class Name:** `com.applovin.mediation.adapters.BidscubeMediationAdapter`
-4. Go to **MAX → Mediation → Manage → Ad Units**, open each ad unit that should use Bidscube, enable **Bidscube**, and set placement fields as below.
+4. Go to **MAX → Mediation → Manage → Ad Units**, open each ad unit that should use Bidscube, enable **Bidscube**, and set **Placement ID** to the BidsCube placement for that unit.
+
+**Connection checklist**
+
+- Adapter class: `com.applovin.mediation.adapters.BidscubeMediationAdapter`.
+- **Placement ID** is the only id sent as SSP query `id`. `22340` and `22701` are different placements.
+- **`app_id`** is optional. Leave it empty. Do not put the Placement ID there. The SSP `bundle` is the app package name.
+- Leave **`request_authority`** / **`ssp_host`** empty to use `ssp-bcc-ads.com`.
+- The game calls MAX load/show only. A rewarded load looks like `https://ssp-bcc-ads.com/sdk?c=v&m=xml&id=<placement>&bundle=<package>&...`.
+- `responsePos=2` is a window on a phone and fullscreen on Android TV.
+- Rewarded video has no Skip. Back before the end asks to leave and does not grant a reward. Leaving the app before the video ends does not count the view. Reward is only `onUserRewarded`.
+- Interstitial may show Skip after the countdown and never grants a reward.
 
 ---
 
@@ -73,8 +84,8 @@ Follow AppLovin’s guide for custom SDK networks:
 | Field | Value |
 |--------|--------|
 | **Android Adapter Class Name** | `com.applovin.mediation.adapters.BidscubeMediationAdapter` |
-| **`app_id` (Server Parameters)** | BidCube **application / init** identifier used when the adapter initializes the SDK |
-| **Placement ID** | BidCube **placement** id for that MAX ad unit |
+| **`app_id` (Server Parameters)** | **Optional.** Passed to `SDKConfig.Builder.appId(...)` only when set. Empty does not block init. Not the Placement ID and not the SSP `bundle` (that is the Android package name). |
+| **Placement ID** | BidCube **placement** id for that MAX ad unit. Sent as query `id`. |
 | **Server parameters (optional)** | **`request_authority`** or **`ssp_host`** — SSP host or `host:port` (normalized the same way as standalone `adRequestAuthority`) |
 
 If `request_authority` or `ssp_host` is set, the adapter passes it into `SDKConfig.Builder.adRequestAuthority(...)`.
@@ -90,7 +101,7 @@ Banner, MREC, Interstitial, Rewarded.
 | Interstitial | Preload on load; show cached creative | Never |
 | Rewarded | Preload on load; show cached creative | Only on `onUserRewarded` |
 | Banner / MREC | `getImageAdView`; click forwarded to MAX | — |
-| Native | **Not supported** via MAX adapter in 1.2.18 | — |
+| Native | **Not supported** via MAX adapter in 1.2.19 | — |
 
 ## Android TV
 
@@ -127,7 +138,7 @@ If OpenRTB 2.6 podded video is a release requirement, implement the OpenRTB resp
 
 ## Troubleshooting
 
-- **Ads do not load:** confirm **`app_id`** (server parameters) and the MAX **Placement ID** match your BidCube setup.
+- **Ads do not load:** confirm the MAX **Placement ID**. **`app_id`** is optional and is not the placement.
 - **SSP override:** use only **host** or **host:port** in `request_authority` / `ssp_host` (not a full ad URL with query string).
 - **Custom network not found:** class name must be exactly `com.applovin.mediation.adapters.BidscubeMediationAdapter`.
 - **Consent:** run your UMP / consent flow before loading ads where required.
@@ -215,11 +226,11 @@ Use this when you **do not** use AppLovin MAX.
 
 ### Maven
 
-Pick **one** standalone SDK artifact at **1.2.18** (override with env `BidscubeVersion` when building from source):
+Pick **one** standalone SDK artifact at **1.2.19** (override with env `BidscubeVersion` when building from source):
 
 ```kotlin
 dependencies {
-    implementation("com.bidscube:sdk-full-video:1.2.18@aar")
+    implementation("com.bidscube:sdk-full-video:1.2.19@aar")
 }
 ```
 
@@ -273,8 +284,8 @@ Per ad: placement id (and native **w** / **h**). The SDK builds **GET** `https:/
 
 ### Local AAR / modules
 
-- Build all SDK AARs: `./gradlew :sdk:stageReleaseAars` → `sdk/build/staged-aars/bidscube-sdk-*-1.2.18.aar`
-- Build all adapter AARs: `./gradlew :applovin-adapter:stageReleaseAars` → `applovin-adapter/build/staged-aars/applovin-bidscube-max-adapter-*-1.2.18.aar`
+- Build all SDK AARs: `./gradlew :sdk:stageReleaseAars` → `sdk/build/staged-aars/bidscube-sdk-*-1.2.19.aar`
+- Build all adapter AARs: `./gradlew :applovin-adapter:stageReleaseAars` → `applovin-adapter/build/staged-aars/applovin-bidscube-max-adapter-*-1.2.19.aar`
 - Build everything into one folder: `./gradlew stageAllReleaseAars` → `build/staged-aars/`
 - Include `:sdk` or `:applovin-adapter` as Gradle modules with matching `videoMode` flavor, or `files("libs/...")` with `flatDir` if needed.
 
@@ -291,20 +302,20 @@ The SDK and AppLovin MAX adapter are published in **four** variants. Pick **one*
 | **LegacyMediaVideoNoDesugar** | `applovin-bidscube-max-adapter-legacy-media-video` | `sdk-legacy-media-video` | VideoView / MediaPlayer | Legacy media | Not required |
 | **FullWithVideo** | `applovin-bidscube-max-adapter-full-video` | `sdk-full-video` | Google IMA-based VAST playback | Google IMA | May be required |
 
-**Gradle dependency examples** (version **1.2.18**):
+**Gradle dependency examples** (version **1.2.19**):
 
 ```kotlin
 // LiteNoVideo — no video; rewarded/interstitial video return unsupported / no fill
-implementation("com.bidscube:applovin-bidscube-max-adapter-lite-no-video:1.2.18@aar")
+implementation("com.bidscube:applovin-bidscube-max-adapter-lite-no-video:1.2.19@aar")
 
 // WebViewVideoNoDesugar — HTML5 video via WebView
-implementation("com.bidscube:applovin-bidscube-max-adapter-webview-video:1.2.18@aar")
+implementation("com.bidscube:applovin-bidscube-max-adapter-webview-video:1.2.19@aar")
 
 // LegacyMediaVideoNoDesugar — legacy Android media player path
-implementation("com.bidscube:applovin-bidscube-max-adapter-legacy-media-video:1.2.18@aar")
+implementation("com.bidscube:applovin-bidscube-max-adapter-legacy-media-video:1.2.19@aar")
 
 // FullWithVideo — Google IMA-based VAST playback (Media3 dependencies may be present transitively)
-implementation("com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.18@aar")
+implementation("com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.19@aar")
 ```
 
 Notes:
@@ -338,8 +349,8 @@ See **[RELEASE.md](RELEASE.md)** for the full checklist.
 **Local release AARs:**
 
 ```bash
-export BidscubeVersion=1.2.18
-export BidscubeAdapterVersion=1.2.18
+export BidscubeVersion=1.2.19
+export BidscubeAdapterVersion=1.2.19
 ./gradlew clean stageAllReleaseAars -PskipSigning=true --no-daemon
 # build/staged-aars/ — 8 AAR files (4 SDK + 4 adapter)
 ```
@@ -347,8 +358,8 @@ export BidscubeAdapterVersion=1.2.18
 **Maven Central:** publish all four SDK variants, then all four adapter variants.
 
 ```bash
-export BidscubeVersion=1.2.18
-export BidscubeAdapterVersion=1.2.18
+export BidscubeVersion=1.2.19
+export BidscubeAdapterVersion=1.2.19
 ./gradlew :sdk:publishLiteNoVideoReleasePublicationToCentralRepository \
   :sdk:publishWebViewVideoReleasePublicationToCentralRepository \
   :sdk:publishLegacyMediaVideoReleasePublicationToCentralRepository \
