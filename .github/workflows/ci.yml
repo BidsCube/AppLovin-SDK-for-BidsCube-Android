@@ -18,5 +18,20 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Install Android SDK
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y wget unzip
+          ANDROID_SDK_ROOT="$HOME/android-sdk"
+          mkdir -p "$ANDROID_SDK_ROOT"
+          wget -q "https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip" -O /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+          mv /tmp/cmdline-tools/cmdline-tools/* "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --licenses || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-36" "build-tools;36.0.0"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
       - name: Impression, consent, and URL unit tests
         run: ./gradlew :sdk:testLiteNoVideoDebugUnitTest --tests com.bidscube.sdk.utils.VastParserImpressionTest --tests com.bidscube.sdk.utils.AdImpressionPlanTest --tests com.bidscube.sdk.utils.AudioTrackSelectorTest --tests com.bidscube.sdk.utils.AdPlaybackStartTest --tests com.bidscube.sdk.network.VideoAdUrlBuilderConsentTest --tests com.bidscube.sdk.network.TrackerPingerHttpTest --tests com.bidscube.sdk.network.ImageAdUrlBuilderTest
