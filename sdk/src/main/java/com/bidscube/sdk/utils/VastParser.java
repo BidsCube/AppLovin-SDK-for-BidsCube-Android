@@ -92,6 +92,18 @@ public final class VastParser {
         return getTagTextList(parseDocument(vastXml), "Impression");
     }
 
+    /**
+     * Removes {@code Impression} elements so a player that fires its own pixels
+     * does not send the same URLs again. Callers ping the extracted list themselves.
+     */
+    public static String withoutImpressionElements(String vastXml) {
+        if (isBlank(vastXml)) {
+            return vastXml;
+        }
+        String stripped = vastXml.replaceAll("(?is)<Impression\\b[^>]*/>", "");
+        return stripped.replaceAll("(?is)<Impression\\b[^>]*>.*?</Impression>", "");
+    }
+
     public static List<String> getClickTrackingUrls(String vastXml) {
         Document doc = parseDocument(vastXml);
         if (doc == null) {
@@ -383,7 +395,7 @@ public final class VastParser {
         }
     }
 
-    private static Document parseDocument(String vastXml) {
+    static Document parseDocument(String vastXml) {
         if (isBlank(vastXml)) {
             return null;
         }

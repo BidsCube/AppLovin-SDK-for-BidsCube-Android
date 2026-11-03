@@ -85,6 +85,24 @@ public final class SspAdUriHelper {
         return builder.authority(a);
     }
 
+    /**
+     * Adds GDPR query params only when a real value is known.
+     * Unknown applies ({@code -1}) and a missing TCF string are omitted, not sent as 0 or "null".
+     */
+    public static void appendConsentIfKnown(Uri.Builder builder, DeviceInfo deviceInfo) {
+        if (builder == null || deviceInfo == null) {
+            return;
+        }
+        String gdpr = deviceInfo.getGdpr();
+        if (gdpr != null && !gdpr.isEmpty() && !"-1".equals(gdpr)) {
+            builder.appendQueryParameter("gdpr", gdpr);
+        }
+        String consent = deviceInfo.getGdprConsent();
+        if (consent != null && !consent.isEmpty()) {
+            builder.appendQueryParameter("gdpr_consent", consent);
+        }
+    }
+
     /** Appends {@code user_id} when {@link DeviceInfo#getUserId()} is set. */
     public static void appendUserIdIfPresent(Uri.Builder builder, DeviceInfo deviceInfo) {
         if (builder == null || deviceInfo == null) {

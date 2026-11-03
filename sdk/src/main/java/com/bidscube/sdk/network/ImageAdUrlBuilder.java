@@ -33,6 +33,7 @@ public class ImageAdUrlBuilder {
                .appendQueryParameter("ifa", deviceInfo.getIfa())
                .appendQueryParameter("dnt", String.valueOf(deviceInfo.getDnt()));
 
+        SspAdUriHelper.appendConsentIfKnown(builder, deviceInfo);
         SspAdUriHelper.appendUserIdIfPresent(builder, deviceInfo);
         
         return builder.build();

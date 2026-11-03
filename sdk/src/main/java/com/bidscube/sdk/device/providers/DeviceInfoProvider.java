@@ -48,9 +48,12 @@ public class DeviceInfoProvider {
         boolean coppa = config.getCoppa() != null ? config.getCoppa() : false;
 
         SDKLogger.d("DeviceInfoProvider", "GDPR Applies: " + gdprApplies);
-        SDKLogger.d("DeviceInfoProvider", "Consent String: " + consentString);
-        SDKLogger.d("DeviceInfoProvider", "Additional Consent: " + addtlConsent);
-        SDKLogger.d("DeviceInfoProvider", "GPP String: " + gppString);
+        SDKLogger.d("DeviceInfoProvider", "Consent String length: "
+                + (consentString != null ? consentString.length() : 0));
+        SDKLogger.d("DeviceInfoProvider", "Additional Consent length: "
+                + (addtlConsent != null ? addtlConsent.length() : 0));
+        SDKLogger.d("DeviceInfoProvider", "GPP String length: "
+                + (gppString != null ? gppString.length() : 0));
         SDKLogger.d("DeviceInfoProvider", "US Privacy: " + usPrivacy);
         SDKLogger.d("DeviceInfoProvider", "COPPA: " + coppa);
 

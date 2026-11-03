@@ -12,7 +12,9 @@ import android.widget.FrameLayout;
 import android.widget.VideoView;
 
 import com.bidscube.sdk.adapters.VideoAdPlayerAdapter;
+import com.bidscube.sdk.utils.AdImpressionPlan;
 import com.bidscube.sdk.utils.SDKLogger;
+import com.bidscube.sdk.video.AdAudioSession;
 import com.bidscube.sdk.video.BidscubeVastVideoPlayer;
 import com.google.ads.interactivemedia.v3.api.AdDisplayContainer;
 import com.google.ads.interactivemedia.v3.api.AdErrorEvent;
@@ -22,7 +24,6 @@ import com.google.ads.interactivemedia.v3.api.AdsManager;
 import com.google.ads.interactivemedia.v3.api.AdsRequest;
 import com.google.ads.interactivemedia.v3.api.ImaSdkFactory;
 import com.google.ads.interactivemedia.v3.api.ImaSdkSettings;
-import com.google.ads.interactivemedia.v3.api.player.VideoAdPlayer;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -44,6 +45,9 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
     private final AtomicBoolean sessionCompletedSent = new AtomicBoolean(false);
     private final AtomicBoolean playbackFailedSent = new AtomicBoolean(false);
     private final AtomicBoolean terminalEventSent = new AtomicBoolean(false);
+    private final AdAudioSession adAudio = new AdAudioSession();
+    private boolean playbackClosed;
+    private boolean pausedByFocus;
 
     public IMAPlayerHandler(String vastUrl, String redirectUrl, Context context) {
         super(context);
@@ -77,7 +81,34 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
         setBackgroundColor(android.graphics.Color.BLACK);
         addView(videoView);
 
-        VideoAdPlayer videoAdPlayerAdapter = new VideoAdPlayerAdapter(videoView, audioManager);
+        VideoAdPlayerAdapter videoAdPlayerAdapter = new VideoAdPlayerAdapter(videoView, audioManager);
+        videoAdPlayerAdapter.setAdAudio(adAudio);
+        adAudio.setCallback(new AdAudioSession.Callback() {
+            @Override
+            public void onFocusLost(int focusChange) {
+                if (!canResumeFromFocus() || adsManager == null || !isVideoPlaying) {
+                    return;
+                }
+                pausedByFocus = true;
+                try {
+                    adsManager.pause();
+                } catch (Throwable ignored) {
+                }
+            }
+
+            @Override
+            public void onFocusGained(int focusChange) {
+                if (!pausedByFocus || !canResumeFromFocus() || adsManager == null) {
+                    pausedByFocus = false;
+                    return;
+                }
+                pausedByFocus = false;
+                try {
+                    adsManager.resume();
+                } catch (Throwable ignored) {
+                }
+            }
+        });
         AdDisplayContainer adDisplayContainer = ImaSdkFactory.createAdDisplayContainer(this, videoAdPlayerAdapter);
         setupClickToOpenUrl(clickRedirectUrl);
 
@@ -85,6 +116,10 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
         ImaSdkSettings imaSdkSettings = sdkFactory.createImaSdkSettings();
         imaSdkSettings.setDebugMode(com.bidscube.sdk.video.VideoPlaybackDebug.imaDebugMode);
         adsLoader = sdkFactory.createAdsLoader(context, imaSdkSettings, adDisplayContainer);
+    }
+
+    private boolean canResumeFromFocus() {
+        return !playbackClosed && !playbackFailedSent.get() && !sessionCompletedSent.get();
     }
 
     private void setupClickToOpenUrl(String clickRedirectUrl) {
@@ -121,6 +156,8 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
         if (isUrl) {
             request.setAdTagUrl(vastTag);
         } else {
+            // Impression elements stay in the XML. IMA sends them for the ad it
+            // actually starts. This player does not ping them again.
             request.setAdsResponse(vastTag);
         }
 
@@ -157,6 +194,11 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
             case STARTED:
                 SDKLogger.d(eventsTag, "Ad started");
                 isVideoPlaying = true;
+                AdImpressionPlan.PlaybackIds ids = imaPlaybackIds(adEvent);
+                Log.i("BidscubeIntegration", "renderer=IMAPlayerHandler impressionSender=IMA"
+                        + " adIdPresent=" + !ids.adId.isEmpty()
+                        + " wrapperAdCount=" + ids.wrapperAdIds.size()
+                        + " " + adAudio.describe(getContext()));
                 break;
 
             case COMPLETED:
@@ -212,6 +254,8 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
     }
 
     private void fireSkipped() {
+        pausedByFocus = false;
+        adAudio.abandon();
         if (linearCompletedSent.get() || playbackFailedSent.get()
                 || !skippedSent.compareAndSet(false, true)) {
             return;
@@ -223,6 +267,9 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
     }
 
     private void fireSessionCompleted() {
+        playbackClosed = true;
+        pausedByFocus = false;
+        adAudio.abandon();
         if (playbackFailedSent.get() || !sessionCompletedSent.compareAndSet(false, true)) {
             return;
         }
@@ -232,6 +279,9 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
     }
 
     private void firePlaybackFailed() {
+        playbackClosed = true;
+        pausedByFocus = false;
+        adAudio.abandon();
         if (terminalEventSent.get() || !playbackFailedSent.compareAndSet(false, true)) {
             return;
         }
@@ -243,6 +293,8 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
 
     @Override
     public void pausePlayback() {
+        pausedByFocus = false;
+        adAudio.abandon();
         if (adsManager != null && isVideoPlaying) {
             try {
                 adsManager.pause();
@@ -253,6 +305,10 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
 
     @Override
     public void resumePlayback() {
+        if (!canResumeFromFocus()) {
+            return;
+        }
+        adAudio.request(getContext());
         if (adsManager != null && isVideoPlaying) {
             try {
                 adsManager.resume();
@@ -288,6 +344,9 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
 
     @Override
     public void release() {
+        playbackClosed = true;
+        pausedByFocus = false;
+        adAudio.abandon();
         if (adsManager != null) {
             adsManager.destroy();
             adsManager = null;
@@ -297,5 +356,18 @@ public class IMAPlayerHandler extends BidscubeVastVideoPlayer {
             adsLoader = null;
         }
         isVideoPlaying = false;
+    }
+
+    private static AdImpressionPlan.PlaybackIds imaPlaybackIds(AdEvent event) {
+        if (event == null || event.getAd() == null) {
+            return new AdImpressionPlan.PlaybackIds("", java.util.Collections.emptyList());
+        }
+        com.google.ads.interactivemedia.v3.api.Ad ad = event.getAd();
+        return AdImpressionPlan.PlaybackIds.fromIma(
+                ad.getAdId(),
+                ad.getCreativeId(),
+                ad.getCreativeAdId(),
+                ad.getAdWrapperIds(),
+                ad.getAdWrapperCreativeIds());
     }
 }

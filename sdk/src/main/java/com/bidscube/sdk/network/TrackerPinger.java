@@ -3,8 +3,8 @@ package com.bidscube.sdk.network;
 import android.text.TextUtils;
 
 import com.bidscube.sdk.utils.SDKLogger;
+import com.bidscube.sdk.utils.VastTrackingMacro;
 
-import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.List;
@@ -13,12 +13,11 @@ import java.util.concurrent.Executors;
 
 /**
  * Fire-and-forget HTTP pinger for tracking endpoints.
+ * A tracking HTTP 204 is acceptance. The executor outlives the ad view.
  */
 public final class TrackerPinger {
 
     private static final String TAG = "TrackerPinger";
-    private static final int CONNECT_TIMEOUT_MS = 2500;
-    private static final int READ_TIMEOUT_MS = 2500;
     private static final ExecutorService TRACKER_EXECUTOR = Executors.newCachedThreadPool();
 
     private TrackerPinger() {
@@ -48,52 +47,41 @@ public final class TrackerPinger {
         return pingUrl("tracker", url);
     }
 
+    public static boolean isTrackingAccepted(int responseCode) {
+        return responseCode >= 200 && responseCode < 300;
+    }
+
     public static boolean pingUrl(String source, String url) {
         if (TextUtils.isEmpty(url)) {
             SDKLogger.w(TAG, "Skipping empty tracker URL for source: " + source);
             return false;
         }
 
-        final String trackerUrl = url.trim();
+        final String trackerUrl = VastTrackingMacro.expand(url.trim());
         if (trackerUrl.isEmpty()) {
             SDKLogger.w(TAG, "Skipping blank tracker URL for source: " + source);
             return false;
         }
 
-        SDKLogger.d(TAG, "Queue tracker [" + source + "]: " + trackerUrl);
+        SDKLogger.d(TAG, "Queue tracker [" + source + "] host=" + hostOf(trackerUrl));
 
         TRACKER_EXECUTOR.execute(() -> {
             HttpURLConnection connection = null;
-            InputStream stream = null;
             try {
                 connection = (HttpURLConnection) new URL(trackerUrl).openConnection();
                 connection.setRequestMethod("GET");
-                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                connection.setReadTimeout(READ_TIMEOUT_MS);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
                 connection.setInstanceFollowRedirects(true);
 
                 int responseCode = connection.getResponseCode();
-                if (responseCode >= HttpURLConnection.HTTP_BAD_REQUEST) {
-                    stream = connection.getErrorStream();
-                } else {
-                    stream = connection.getInputStream();
-                }
-
-                if (stream != null) {
-                    stream.close();
-                }
-
-                SDKLogger.d(TAG, "Tracker ping finished [" + source + "] code=" + responseCode + " url=" + trackerUrl);
+                boolean accepted = isTrackingAccepted(responseCode);
+                SDKLogger.d(TAG, "Tracker " + (accepted ? "accepted" : "failed")
+                        + " [" + source + "] http=" + responseCode + " host=" + hostOf(trackerUrl));
             } catch (Exception e) {
-                // Tracker failures must never break ad rendering.
-                SDKLogger.w(TAG, "Tracker ping failed [" + source + "] url=" + trackerUrl + " error=" + e.getMessage());
+                SDKLogger.w(TAG, "Tracker ping failed [" + source + "] host=" + hostOf(trackerUrl)
+                        + " error=" + e.getMessage());
             } finally {
-                try {
-                    if (stream != null) {
-                        stream.close();
-                    }
-                } catch (Exception ignored) {
-                }
                 if (connection != null) {
                     connection.disconnect();
                 }
@@ -101,5 +89,14 @@ public final class TrackerPinger {
         });
 
         return true;
+    }
+
+    static String hostOf(String url) {
+        try {
+            String host = new URL(url).getHost();
+            return host == null || host.isEmpty() ? "invalid-url" : host;
+        } catch (Exception ignored) {
+            return "invalid-url";
+        }
     }
 }

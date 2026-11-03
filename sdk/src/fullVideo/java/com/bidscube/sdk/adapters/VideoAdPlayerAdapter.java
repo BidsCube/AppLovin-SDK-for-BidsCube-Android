@@ -7,7 +7,9 @@ import android.widget.VideoView;
 
 import androidx.annotation.NonNull;
 
+import com.bidscube.sdk.utils.AudioTrackSelector;
 import com.bidscube.sdk.utils.SDKLogger;
+import com.bidscube.sdk.video.AdAudioSession;
 import com.google.ads.interactivemedia.v3.api.AdPodInfo;
 import com.google.ads.interactivemedia.v3.api.player.AdMediaInfo;
 import com.google.ads.interactivemedia.v3.api.player.VideoAdPlayer;
@@ -26,6 +28,7 @@ public class VideoAdPlayerAdapter implements VideoAdPlayer {
 
     private final VideoView videoPlayer;
     private final AudioManager audioManager;
+    private AdAudioSession adAudio;
     private final List<VideoAdPlayerCallback> videoAdPlayerCallbacks = new ArrayList<>();
 
     private Timer timer;
@@ -42,6 +45,10 @@ public class VideoAdPlayerAdapter implements VideoAdPlayer {
         this.videoPlayer = videoPlayer;
         this.audioManager = audioManager;
         setupVideoPlayerListeners();
+    }
+
+    public void setAdAudio(AdAudioSession adAudio) {
+        this.adAudio = adAudio;
     }
 
     private void setupVideoPlayerListeners() {
@@ -134,12 +141,22 @@ public class VideoAdPlayerAdapter implements VideoAdPlayer {
                     mediaPlayer.seekTo(savedAdPosition);
                 }
                 try {
+                    applyPlayerVolume(mediaPlayer);
+                    if (adAudio != null && videoPlayer != null) {
+                        boolean granted = adAudio.request(videoPlayer.getContext());
+                        SDKLogger.d(LOGTAG, "renderer=IMAVideoView focusRequestGranted=" + granted
+                                + " " + adAudio.describe(videoPlayer.getContext()));
+                    }
                     mediaPlayer.start();
                     isAdPlaying = true;
                     isAdPaused = false;
                     startAdTracking();
                 } catch (Exception e) {
                     SDKLogger.e(LOGTAG, "Error starting video playback: " + e.getMessage(), e);
+                    if (adAudio != null) {
+                        adAudio.abandon();
+                    }
+                    isAdPlaying = false;
                     notifyImaSdkAboutAdError(MediaPlayer.MEDIA_ERROR_UNSUPPORTED);
                 }
             });
@@ -221,6 +238,68 @@ public class VideoAdPlayerAdapter implements VideoAdPlayer {
             SDKLogger.e(LOGTAG, "Error getting volume: " + e.getMessage(), e);
         }
         return 0;
+    }
+
+    private void applyPlayerVolume(MediaPlayer mediaPlayer) {
+        if (mediaPlayer == null) {
+            return;
+        }
+        float configuredGain = adAudio != null ? adAudio.playerVolume() : 1f;
+        mediaPlayer.setVolume(configuredGain, configuredGain);
+        int selected = selectFirstAudioTrack(mediaPlayer);
+        int audioTracks = 0;
+        int measuredStream = -1;
+        int measuredStreamMax = -1;
+        try {
+            MediaPlayer.TrackInfo[] info = mediaPlayer.getTrackInfo();
+            if (info != null) {
+                for (MediaPlayer.TrackInfo track : info) {
+                    if (track != null && track.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
+                        audioTracks++;
+                    }
+                }
+            }
+            if (selected < 0) {
+                selected = mediaPlayer.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
+            }
+        } catch (RuntimeException ignored) {
+            audioTracks = -1;
+        }
+        if (audioManager != null) {
+            try {
+                measuredStream = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+                measuredStreamMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        SDKLogger.d(LOGTAG, "renderer=IMAVideoView"
+                + " audioTrackCount=" + audioTracks
+                + " selectedAudioTrack=" + selected
+                + " configuredPlayerGain=" + configuredGain
+                + " measuredStream=" + measuredStream + "/" + measuredStreamMax
+                + " evidence=player-properties-and-stream-volume not microphone");
+    }
+
+    private static int selectFirstAudioTrack(MediaPlayer player) {
+        try {
+            MediaPlayer.TrackInfo[] tracks = player.getTrackInfo();
+            if (tracks == null) {
+                return -1;
+            }
+            boolean[] isAudio = new boolean[tracks.length];
+            for (int i = 0; i < tracks.length; i++) {
+                isAudio[i] = tracks[i] != null
+                        && tracks[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO;
+            }
+            int already = player.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
+            int index = AudioTrackSelector.indexToSelect(isAudio, already);
+            if (index >= 0) {
+                player.selectTrack(index);
+            }
+            return index;
+        } catch (RuntimeException ignored) {
+            return -1;
+        }
     }
 
     private void startAdTracking() {

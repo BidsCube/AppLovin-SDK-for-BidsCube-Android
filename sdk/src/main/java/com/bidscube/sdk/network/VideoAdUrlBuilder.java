@@ -36,6 +36,7 @@ public class VideoAdUrlBuilder {
                .appendQueryParameter("deviceWidth", String.valueOf(deviceInfo.getDeviceWidth()))
                .appendQueryParameter("deviceHeight", String.valueOf(deviceInfo.getDeviceHeight()));
 
+        SspAdUriHelper.appendConsentIfKnown(builder, deviceInfo);
         SspAdUriHelper.appendUserIdIfPresent(builder, deviceInfo);
         
         return builder.build();

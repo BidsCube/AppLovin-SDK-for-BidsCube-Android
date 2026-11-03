@@ -11,12 +11,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
 import android.widget.FrameLayout;
 
 import com.bidscube.sdk.network.TrackerPinger;
+import com.bidscube.sdk.utils.AdImpressionPlan;
+import com.bidscube.sdk.utils.AdPlaybackStart;
+import com.bidscube.sdk.utils.AudioTrackSelector;
 import com.bidscube.sdk.utils.SDKLogger;
 import com.bidscube.sdk.utils.VastParser;
 
@@ -54,6 +58,7 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
     private OnVideoCompletionListener completionListener;
     private String vastMarkup;
     private String clickThroughRedirectUrl;
+    private final AdAudioSession adAudio = new AdAudioSession();
     private List<String> impressionUrls = Collections.emptyList();
     private List<String> startUrls = Collections.emptyList();
     private List<String> firstQuartileUrls = Collections.emptyList();
@@ -72,6 +77,11 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
     private final AtomicBoolean firstQuartileTracked = new AtomicBoolean(false);
     private final AtomicBoolean midpointTracked = new AtomicBoolean(false);
     private final AtomicBoolean thirdQuartileTracked = new AtomicBoolean(false);
+    private final AtomicBoolean presentationConfirmed = new AtomicBoolean(false);
+    private final AtomicBoolean playbackFailed = new AtomicBoolean(false);
+    private boolean playbackClosed;
+    private boolean pausedByFocus;
+    private AdPlaybackStart.Result pendingStart;
 
     public ProgressiveMp4VastVideoPlayer(Context context, String vastMarkup, String clickThroughRedirectUrl) {
         super(context);
@@ -79,6 +89,7 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
         this.initialClickThroughRedirectUrl = clickThroughRedirectUrl;
         textureView = createConfiguredTextureView(context);
         addView(textureView);
+        bindAudioFocus();
     }
 
     public ProgressiveMp4VastVideoPlayer(Context context, AttributeSet attrs) {
@@ -87,6 +98,44 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
         this.initialClickThroughRedirectUrl = null;
         textureView = createConfiguredTextureView(context);
         addView(textureView);
+        bindAudioFocus();
+    }
+
+    private void bindAudioFocus() {
+        adAudio.setCallback(new AdAudioSession.Callback() {
+            @Override
+            public void onFocusLost(int focusChange) {
+                if (!canResumeFromFocus()) {
+                    return;
+                }
+                pausedByFocus = true;
+                try {
+                    if (mediaPlayer != null && mediaPlayer.isPlaying()) {
+                        mediaPlayer.pause();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+
+            @Override
+            public void onFocusGained(int focusChange) {
+                if (!pausedByFocus || !canResumeFromFocus()) {
+                    pausedByFocus = false;
+                    return;
+                }
+                pausedByFocus = false;
+                try {
+                    if (mediaPlayer != null && started.get() && !mediaPlayer.isPlaying()) {
+                        mediaPlayer.start();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private boolean canResumeFromFocus() {
+        return !playbackClosed && !playbackFailed.get() && !completed.get() && !skipped.get();
     }
 
     private TextureView createConfiguredTextureView(Context context) {
@@ -158,16 +207,30 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
             return;
         }
 
-        impressionUrls = VastParser.getImpressionUrls(vastMarkup);
-        startUrls = VastParser.getTrackingUrls(vastMarkup, "start");
-        firstQuartileUrls = VastParser.getTrackingUrls(vastMarkup, "firstQuartile");
-        midpointUrls = VastParser.getTrackingUrls(vastMarkup, "midpoint");
-        thirdQuartileUrls = VastParser.getTrackingUrls(vastMarkup, "thirdQuartile");
-        completeUrls = VastParser.getTrackingUrls(vastMarkup, "complete");
-        clickTrackingUrls = VastParser.getClickTrackingUrls(vastMarkup);
-        skipUrls = VastParser.getTrackingUrls(vastMarkup, "skip");
-        closeLinearUrls = VastParser.getTrackingUrls(vastMarkup, "closeLinear");
-        errorUrls = VastParser.getErrorUrls(vastMarkup);
+        AdImpressionPlan.Slot playedAd = AdImpressionPlan.parse(vastMarkup).slotForMedia(mediaFileUrl);
+        if (playedAd == null) {
+            impressionUrls = Collections.emptyList();
+            startUrls = Collections.emptyList();
+            firstQuartileUrls = Collections.emptyList();
+            midpointUrls = Collections.emptyList();
+            thirdQuartileUrls = Collections.emptyList();
+            completeUrls = Collections.emptyList();
+            clickTrackingUrls = Collections.emptyList();
+            skipUrls = Collections.emptyList();
+            closeLinearUrls = Collections.emptyList();
+            errorUrls = Collections.emptyList();
+        } else {
+            impressionUrls = playedAd.impressionUrls;
+            startUrls = playedAd.tracking("start");
+            firstQuartileUrls = playedAd.tracking("firstQuartile");
+            midpointUrls = playedAd.tracking("midpoint");
+            thirdQuartileUrls = playedAd.tracking("thirdQuartile");
+            completeUrls = playedAd.tracking("complete");
+            clickTrackingUrls = playedAd.clickTrackingUrls;
+            skipUrls = playedAd.tracking("skip");
+            closeLinearUrls = playedAd.tracking("closeLinear");
+            errorUrls = playedAd.errorUrls;
+        }
 
         resetPlaybackState();
         stopProgressPolling();
@@ -190,6 +253,12 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
         }
         mediaPlayer.setOnPreparedListener(this::onPrepared);
         mediaPlayer.setOnCompletionListener(mp -> onCompleted());
+        mediaPlayer.setOnInfoListener((mp, what, extra) -> {
+            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                confirmPresentation(true, false);
+            }
+            return false;
+        });
         mediaPlayer.setOnErrorListener((mp, what, extra) -> {
             handleError("MediaPlayer error " + what + " / " + extra);
             return true;
@@ -209,6 +278,9 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
 
     @Override
     public void release() {
+        playbackClosed = true;
+        pausedByFocus = false;
+        adAudio.abandon();
         stopProgressPolling();
         pendingMediaUrl = null;
         releasePlayerOnly();
@@ -229,6 +301,8 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
 
     @Override
     public void pausePlayback() {
+        pausedByFocus = false;
+        adAudio.abandon();
         try {
             if (mediaPlayer != null && mediaPlayer.isPlaying()) {
                 mediaPlayer.pause();
@@ -239,9 +313,12 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
 
     @Override
     public void resumePlayback() {
+        if (!canResumeFromFocus()) {
+            return;
+        }
+        adAudio.request(getContext());
         try {
-            if (mediaPlayer != null && started.get() && !completed.get() && !skipped.get()
-                    && !mediaPlayer.isPlaying()) {
+            if (mediaPlayer != null && started.get() && !mediaPlayer.isPlaying()) {
                 mediaPlayer.start();
             }
         } catch (Throwable ignored) {
@@ -261,20 +338,79 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
 
     private void onPrepared(MediaPlayer preparedPlayer) {
         durationMs = preparedPlayer != null ? preparedPlayer.getDuration() : 0;
-        try {
+        if (preparedPlayer != null) {
+            selectFirstAudioTrack(preparedPlayer);
+            float volume = adAudio.playerVolume();
+            preparedPlayer.setVolume(volume, volume);
+        }
+        boolean focusGranted = adAudio.request(getContext());
+        Log.i("BidscubeIntegration", "renderer=ProgressiveMp4 focusRequestGranted=" + focusGranted
+                + " " + adAudio.describe(getContext()));
+        pendingStart = AdPlaybackStart.attempt(() -> {
             if (preparedPlayer != null) {
                 preparedPlayer.start();
             }
-        } catch (Throwable ignored) {
+        }, impressionUrls);
+        if (pendingStart == null || !pendingStart.started) {
+            failPlayback("MediaPlayer.start failed");
+            return;
         }
         if (started.compareAndSet(false, true)) {
-            TrackerPinger.pingUrls("vast.impression", impressionUrls);
-            TrackerPinger.pingUrls("vast.start", startUrls);
+            if (impressionUrls == null || impressionUrls.isEmpty()) {
+                SDKLogger.w(TAG, "vast.impression none in markup renderer=ProgressiveMp4");
+            }
+            startProgressPolling();
         }
-        startProgressPolling();
+    }
+
+    private void confirmPresentation(boolean renderingStarted, boolean positionAdvanced) {
+        if (playbackClosed || playbackFailed.get() || completed.get() || skipped.get()) {
+            return;
+        }
+        if (!AdPlaybackStart.countsAsPresented(pendingStart, renderingStarted, positionAdvanced)) {
+            return;
+        }
+        if (!presentationConfirmed.compareAndSet(false, true)) {
+            return;
+        }
+        int selectedTrack = -1;
+        try {
+            if (mediaPlayer != null) {
+                selectedTrack = mediaPlayer.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        Log.i("BidscubeIntegration", "renderer=ProgressiveMp4 presentationConfirmed=true"
+                + " selectedAudioTrack=" + selectedTrack
+                + " " + adAudio.describe(getContext()));
+        TrackerPinger.pingUrls("vast.impression", pendingStart.impressionUrls);
+        TrackerPinger.pingUrls("vast.start", startUrls);
+    }
+
+    private static void selectFirstAudioTrack(MediaPlayer player) {
+        try {
+            MediaPlayer.TrackInfo[] tracks = player.getTrackInfo();
+            if (tracks == null) {
+                return;
+            }
+            boolean[] isAudio = new boolean[tracks.length];
+            for (int i = 0; i < tracks.length; i++) {
+                isAudio[i] = tracks[i] != null
+                        && tracks[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO;
+            }
+            int already = player.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO);
+            int index = AudioTrackSelector.indexToSelect(isAudio, already);
+            if (index >= 0) {
+                player.selectTrack(index);
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private void onCompleted() {
+        playbackClosed = true;
+        pausedByFocus = false;
+        adAudio.abandon();
         stopProgressPolling();
         if (!completed.compareAndSet(false, true)) {
             return;
@@ -301,12 +437,37 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
     }
 
     private void handleError(String message) {
+        if (playbackFailed.get()) {
+            return;
+        }
         SDKLogger.e(TAG, "Progressive MP4 video error: " + message);
         TrackerPinger.pingUrls("vast.error", errorUrls);
         markSkipped();
     }
 
+    private void failPlayback(String message) {
+        if (completed.get() || skipped.get() || !playbackFailed.compareAndSet(false, true)) {
+            return;
+        }
+        playbackClosed = true;
+        pausedByFocus = false;
+        stopProgressPolling();
+        adAudio.abandon();
+        releasePlayerOnly();
+        SDKLogger.e(TAG, "Progressive MP4 start failed: " + message);
+        TrackerPinger.pingUrls("vast.error", errorUrls);
+        if (completionListener != null) {
+            completionListener.onVideoPlaybackFailed();
+        }
+    }
+
     private void markSkipped() {
+        if (playbackFailed.get()) {
+            return;
+        }
+        playbackClosed = true;
+        pausedByFocus = false;
+        adAudio.abandon();
         stopProgressPolling();
         if (completed.get() || !skipped.compareAndSet(false, true)) {
             return;
@@ -337,6 +498,9 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
         } catch (Throwable ignored) {
             return;
         }
+        if (currentMs > 0) {
+            confirmPresentation(false, true);
+        }
 
         double progress = (double) currentMs / (double) durationMs;
         if (progress >= 0.25d && firstQuartileTracked.compareAndSet(false, true)) {
@@ -358,5 +522,10 @@ public class ProgressiveMp4VastVideoPlayer extends BidscubeVastVideoPlayer {
         firstQuartileTracked.set(false);
         midpointTracked.set(false);
         thirdQuartileTracked.set(false);
+        presentationConfirmed.set(false);
+        playbackFailed.set(false);
+        playbackClosed = false;
+        pausedByFocus = false;
+        pendingStart = null;
     }
 }

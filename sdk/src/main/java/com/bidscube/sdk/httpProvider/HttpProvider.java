@@ -33,7 +33,7 @@ public class HttpProvider {
                 SDKLogger.d("HttpProvider", "Response code: " + responseCode);
 
                 if (responseCode == HttpURLConnection.HTTP_NO_CONTENT) {
-                    SDKLogger.w("HttpProvider", "No ad fill (HTTP 204) for URL: " + urlString);
+                    SDKLogger.w("HttpProvider", "No ad fill (HTTP 204) host=" + url.getHost());
                     callback.onFail(new BidscubeRequestException(
                             AdErrorCode.NO_FILL,
                             204,

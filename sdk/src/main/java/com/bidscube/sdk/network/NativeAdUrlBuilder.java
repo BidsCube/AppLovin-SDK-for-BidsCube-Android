@@ -35,11 +35,12 @@ public class NativeAdUrlBuilder {
         builder.appendQueryParameter("app_store_url", deviceInfo.getAppStoreUrl())
                .appendQueryParameter("ua", deviceInfo.getUserAgent());
 
-        builder.appendQueryParameter("gdpr", deviceInfo.getGdpr())
-               .appendQueryParameter("gdpr_consent", deviceInfo.getGdprConsent() != null ? deviceInfo.getGdprConsent() : "null")
-               .appendQueryParameter("us_privacy", deviceInfo.getUsPrivacy() != null ? deviceInfo.getUsPrivacy() : "null")
-               .appendQueryParameter("ccpa", deviceInfo.getUsPrivacy() != null ? deviceInfo.getUsPrivacy() : "null")
-               .appendQueryParameter("coppa", deviceInfo.isCoppa());
+        SspAdUriHelper.appendConsentIfKnown(builder, deviceInfo);
+        if (deviceInfo.getUsPrivacy() != null && !deviceInfo.getUsPrivacy().isEmpty()) {
+            builder.appendQueryParameter("us_privacy", deviceInfo.getUsPrivacy())
+                   .appendQueryParameter("ccpa", deviceInfo.getUsPrivacy());
+        }
+        builder.appendQueryParameter("coppa", deviceInfo.isCoppa());
 
         builder.appendQueryParameter("language", deviceInfo.getLanguage())
                .appendQueryParameter("deviceWidth", String.valueOf(deviceInfo.getDeviceWidth()))

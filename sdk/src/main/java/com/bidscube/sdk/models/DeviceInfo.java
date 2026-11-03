@@ -29,7 +29,7 @@ public class DeviceInfo {
     /** Optional publisher user id for {@code user_id} query parameter. */
     private final String userId;
 
-    private static final int DEFAULT_GDPR = 0;
+    private static final int DEFAULT_GDPR = -1;
     private static final String DEFAULT_GDPR_CONSENT = "";
     private static final String DEFAULT_US_PRIVACY = "";
     private static final boolean DEFAULT_COPPA = false;
@@ -128,6 +128,9 @@ public class DeviceInfo {
     }
 
     public String getGdpr() {
+        if (gdpr < 0) {
+            return "";
+        }
         return String.valueOf(gdpr);
     }
 

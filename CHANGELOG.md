@@ -2,7 +2,17 @@
 
 All notable changes to the Bidscube Android SDK and AppLovin MAX adapter are documented here.
 
-## [Unreleased]
+## [1.2.20] - 2026-11-03
+
+### Fixed
+
+- Progressive and IMA players keep an already selected audio track. If none is selected, only the first audio track is selected.
+- Audio focus is requested before audible playback. A loss pauses the ad. A gain resumes only a session that is still open. Focus is released after completion, close, skip, and error. System volume and an explicit mute are not changed.
+- `MediaPlayer.start()` throwing is a playback error. Impression and start pixels are not sent, and the player and focus are released once.
+- A show is counted after the first rendered frame or after playback position advances.
+- IMA keeps `<Impression>` elements in the VAST and does not ping them again. A creative id is not matched to another ad's `Ad.id`. Wrapper pixels follow the current ad's wrapper-ad chain. An unknown or ambiguous id sends no trackers.
+- Tracking HTTP 204 is acceptance. Tracker logs include the host and status, not the full URL. The request is not cancelled because the ad view was destroyed.
+- Video ad requests omit `gdpr` and `gdpr_consent` when the value is unknown. They are sent when the SDK config or IAB TCF storage has a real value. A missing flag is not sent as `0`.
 
 ---
 
