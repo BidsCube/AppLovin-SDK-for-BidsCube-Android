@@ -26,12 +26,12 @@ public class ImageAdUrlBuilderTest {
                 "test-ifa",
                 0,
                 "1.0.0",
+                null,
                 0,
                 "",
                 "",
                 false,
-                DeviceInfo.DEFAULT_AD_REQUEST_AUTHORITY,
-                null);
+                DeviceInfo.DEFAULT_AD_REQUEST_AUTHORITY);
 
         String url = new ImageAdUrlBuilder("21980", deviceInfo).build().toString();
 

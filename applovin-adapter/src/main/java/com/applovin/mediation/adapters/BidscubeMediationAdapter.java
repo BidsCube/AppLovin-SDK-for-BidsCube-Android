@@ -6,6 +6,7 @@ import android.util.Log;
 import android.view.View;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.applovin.mediation.MaxAdFormat;
 import com.applovin.mediation.adapter.MaxAdapter;
@@ -108,7 +109,15 @@ public class BidscubeMediationAdapter
                 + " lastStatus=" + status
                 + " bidscubeSdkInitializedNow=" + BidscubeSDK.isInitialized());
 
+        if (BidscubeMaxPrivacy.isAgeRestricted(parameters)) {
+            diag("initialize: blocked — age-restricted user");
+            onCompletionListener.onCompletion(MaxAdapter.InitializationStatus.INITIALIZED_FAILURE,
+                    "Age-restricted user");
+            return;
+        }
+
         if (sdkInitComplete.get()) {
+            // Privacy is applied on load/show; ignore stale MAX re-init parameter snapshots here.
             onCompletionListener.onCompletion(status, status == MaxAdapter.InitializationStatus.INITIALIZED_SUCCESS
                     ? null
                     : lastInitError);
@@ -154,10 +163,10 @@ public class BidscubeMediationAdapter
                     requestAuthority = parameters.getServerParameters().getString("ssp_host");
                 }
                 SDKConfig.Builder configBuilder = new SDKConfig.Builder(context)
-                        .enableLogging(true)
                         .enableDebugMode(false)
                         .defaultAdTimeout(30000)
                         .defaultAdPosition("UNKNOWN");
+                BidscubeMaxPrivacy.mergeIntoBuilder(configBuilder, null, parameters);
                 if (hasAppId) {
                     configBuilder.appId(appId);
                 }
@@ -191,6 +200,7 @@ public class BidscubeMediationAdapter
                                 ? "Bidscube SDK successfully initialized with app id: " + appId
                                 : "Bidscube SDK successfully initialized without MAX app_id");
                         diag("initialize: BidscubeSDK ready; isInitialized=" + BidscubeSDK.isInitialized());
+                        BidscubeMaxPrivacy.applyToSdk(parameters);
                         sdkInitComplete.set(true);
                         status = MaxAdapter.InitializationStatus.INITIALIZED_SUCCESS;
                         lastInitError = null;
@@ -213,6 +223,16 @@ public class BidscubeMediationAdapter
                 lastInitError = e.getMessage();
                 completePendingInitializations();
             }
+        }
+    }
+
+    @VisibleForTesting
+    static void resetAdapterStateForTests() {
+        synchronized (INIT_LOCK) {
+            sdkInitComplete.set(false);
+            status = MaxAdapter.InitializationStatus.INITIALIZING;
+            lastInitError = null;
+            pendingInitListeners.clear();
         }
     }
 
@@ -262,6 +282,11 @@ public class BidscubeMediationAdapter
             log("Bidscube SDK not successfully initialized: failing " + adFormat.getLabel() + " ad load...");
             diag("loadAdViewAd: FAIL NOT_INITIALIZED");
             listener.onAdViewAdLoadFailed(MaxAdapterError.NOT_INITIALIZED);
+            return;
+        }
+        BidscubeMaxPrivacy.applyToSdk(parameters);
+        if (BidscubeMaxPrivacy.isAgeRestricted(parameters)) {
+            listener.onAdViewAdLoadFailed(MaxAdapterError.INVALID_CONFIGURATION);
             return;
         }
 
@@ -333,6 +358,11 @@ public class BidscubeMediationAdapter
             listener.onInterstitialAdLoadFailed(MaxAdapterError.NOT_INITIALIZED);
             return;
         }
+        BidscubeMaxPrivacy.applyToSdk(parameters);
+        if (BidscubeMaxPrivacy.isAgeRestricted(parameters)) {
+            listener.onInterstitialAdLoadFailed(MaxAdapterError.INVALID_CONFIGURATION);
+            return;
+        }
 
         bindDisplayActivity(activity);
 
@@ -396,6 +426,11 @@ public class BidscubeMediationAdapter
 
         if (!isSdkReady()) {
             listener.onInterstitialAdDisplayFailed(MaxAdapterError.NOT_INITIALIZED);
+            return;
+        }
+        BidscubeMaxPrivacy.applyToSdk(parameters, false);
+        if (BidscubeMaxPrivacy.isAgeRestricted(parameters)) {
+            listener.onInterstitialAdDisplayFailed(MaxAdapterError.INVALID_CONFIGURATION);
             return;
         }
 
@@ -469,6 +504,11 @@ public class BidscubeMediationAdapter
             listener.onRewardedAdLoadFailed(MaxAdapterError.NOT_INITIALIZED);
             return;
         }
+        BidscubeMaxPrivacy.applyToSdk(parameters);
+        if (BidscubeMaxPrivacy.isAgeRestricted(parameters)) {
+            listener.onRewardedAdLoadFailed(MaxAdapterError.INVALID_CONFIGURATION);
+            return;
+        }
 
         bindDisplayActivity(activity);
 
@@ -518,6 +558,11 @@ public class BidscubeMediationAdapter
 
         if (!isSdkReady()) {
             listener.onRewardedAdDisplayFailed(MaxAdapterError.NOT_INITIALIZED);
+            return;
+        }
+        BidscubeMaxPrivacy.applyToSdk(parameters, false);
+        if (BidscubeMaxPrivacy.isAgeRestricted(parameters)) {
+            listener.onRewardedAdDisplayFailed(MaxAdapterError.INVALID_CONFIGURATION);
             return;
         }
 

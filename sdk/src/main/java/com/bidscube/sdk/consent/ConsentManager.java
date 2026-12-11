@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.provider.Settings;
-import android.util.Log;
 
 import com.google.android.ump.ConsentDebugSettings;
 import com.google.android.ump.ConsentForm;
@@ -14,6 +13,10 @@ import com.google.android.ump.FormError;
 import com.google.android.ump.UserMessagingPlatform;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import com.bidscube.sdk.privacy.CmpSnapshot;
+import com.bidscube.sdk.privacy.CmpSnapshots;
+import com.bidscube.sdk.privacy.SharedPreferencesCmpStore;
 import com.bidscube.sdk.utils.SDKLogger;
 
 /**
@@ -26,23 +29,82 @@ public class ConsentManager {
 
     private static final String TAG = "ConsentManager";
 
-    private static final String PREF_IABTCF_TCSTRING = "IABTCF_TCString";
-    private static final String PREF_IABTCF_GDPRAPPLIES = "IABTCF_gdprApplies";
-    private static final String PREF_IABTCF_ADDTLCONSENT = "IABTCF_AddtlConsent";
-    private static final String PREF_IABGPP_HDR_GPPSTRING = "IABGPP_HDR_GppString";
-    private static final String PREF_US_PRIVACY_STRING = "USPrivacy_String";
-
     private final Context context;
-    private final ConsentInformation consentInformation;
-    private final SharedPreferences sharedPreferences;
+    private ConsentInformation consentInformationField;
+    private SharedPreferences sharedPreferencesField;
+    private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener;
+    private Runnable changeListener;
+    private boolean mockActive;
+    private CmpSnapshot mockSnapshot = CmpSnapshot.empty();
 
     private ConsentForm consentForm;
     private final AtomicBoolean isConsentFormAvailable = new AtomicBoolean(false);
+    private volatile boolean debugConsentGeography;
 
     public ConsentManager(Context context) {
         this.context = context.getApplicationContext();
-        this.consentInformation = UserMessagingPlatform.getConsentInformation(context);
-        this.sharedPreferences = context.getSharedPreferences("ConsentManager", Context.MODE_PRIVATE);
+        this.preferenceListener = (prefs, key) -> {
+            if (key == null || isWatchedKey(key)) {
+                notifyChanged();
+            }
+        };
+        sharedPreferences().registerOnSharedPreferenceChangeListener(preferenceListener);
+    }
+
+    /** Default CMP file used by AndroidX Preference / UMP IAB keys. */
+    public static String defaultPreferencesName(String packageName) {
+        return packageName + "_preferences";
+    }
+
+    private synchronized ConsentInformation consentInformation() {
+        if (consentInformationField == null) {
+            consentInformationField = UserMessagingPlatform.getConsentInformation(context);
+        }
+        return consentInformationField;
+    }
+
+    private synchronized SharedPreferences sharedPreferences() {
+        if (sharedPreferencesField == null) {
+            sharedPreferencesField = context.getSharedPreferences(
+                    defaultPreferencesName(context.getPackageName()),
+                    Context.MODE_PRIVATE);
+        }
+        return sharedPreferencesField;
+    }
+
+    public void setChangeListener(Runnable changeListener) {
+        this.changeListener = changeListener;
+    }
+
+    public void unregisterPreferenceListener() {
+        SharedPreferences preferences = sharedPreferencesField;
+        if (preferences != null && preferenceListener != null) {
+            preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener);
+        }
+        changeListener = null;
+    }
+
+    private void notifyChanged() {
+        Runnable listener = changeListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
+    private static boolean isWatchedKey(String key) {
+        return CmpSnapshots.IABTCF_TC_STRING.equals(key)
+                || CmpSnapshots.IABTCF_GDPR_APPLIES.equals(key)
+                || CmpSnapshots.IABTCF_ADDTL_CONSENT.equals(key)
+                || CmpSnapshots.IABGPP_HDR_GPP_STRING.equals(key)
+                || CmpSnapshots.IAB_US_PRIVACY.equals(key);
+    }
+
+    /** Live CMP snapshot, or the in-memory mock when a test explicitly activated it. */
+    public synchronized CmpSnapshot currentSnapshot() {
+        if (mockActive) {
+            return mockSnapshot;
+        }
+        return CmpSnapshots.read(new SharedPreferencesCmpStore(sharedPreferences()));
     }
 
     /**
@@ -60,8 +122,8 @@ public class ConsentManager {
      * @return true if GDPR applies, false otherwise
      */
     public boolean isGdprApplicable() {
-        return consentInformation.getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED ||
-                consentInformation.getConsentStatus() == ConsentInformation.ConsentStatus.OBTAINED;
+        return consentInformation().getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED ||
+                consentInformation().getConsentStatus() == ConsentInformation.ConsentStatus.OBTAINED;
     }
 
     /**
@@ -83,25 +145,26 @@ public class ConsentManager {
      */
     public void requestConsentInfoUpdate(Activity activity, ConsentInfoUpdateCallback callback) {
 
-        String androidId = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ANDROID_ID);
+        ConsentRequestParameters.Builder paramsBuilder = new ConsentRequestParameters.Builder()
+                .setTagForUnderAgeOfConsent(false);
+        if (debugConsentGeography) {
+            ConsentDebugSettings.Builder debugBuilder = new ConsentDebugSettings.Builder(context)
+                    .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA);
+            String androidId = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (androidId != null && !androidId.isEmpty()) {
+                debugBuilder.addTestDeviceHashedId(androidId);
+            }
+            paramsBuilder.setConsentDebugSettings(debugBuilder.build());
+            SDKLogger.d(TAG, "UMP debug geography enabled; test-device id present=" + (androidId != null && !androidId.isEmpty()));
+        }
+        ConsentRequestParameters params = paramsBuilder.build();
 
-        ConsentDebugSettings debugSettings = new ConsentDebugSettings.Builder(context)
-                .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
-                .addTestDeviceHashedId(androidId)
-                .build();
-
-        ConsentRequestParameters params = new ConsentRequestParameters.Builder()
-                .setTagForUnderAgeOfConsent(false)
-                .setConsentDebugSettings(debugSettings)
-                .build();
-
-        SDKLogger.d(TAG, "Hash id " + androidId);
-        consentInformation.requestConsentInfoUpdate(
+        consentInformation().requestConsentInfoUpdate(
                 activity,
                 params,
                 () -> {
                     SDKLogger.d(TAG, "Consent info updated successfully");
-                    isConsentFormAvailable.set(consentInformation.isConsentFormAvailable());
+                    isConsentFormAvailable.set(consentInformation().isConsentFormAvailable());
                     callback.onConsentInfoUpdated();
                 },
                 requestConsentError -> {
@@ -116,21 +179,42 @@ public class ConsentManager {
      * @param callback Callback for consent form events
      */
     public void loadAndShowConsentForm(Activity activity, ConsentFormCallback callback) {
+        loadAndShowConsentForm(activity, callback, null);
+    }
+
+    public void loadAndShowConsentForm(Activity activity, ConsentFormCallback callback, Runnable onDismissed) {
         if (!isConsentFormAvailable.get()) {
             SDKLogger.w(TAG, "Consent form not available");
-            callback.onConsentFormError(new FormError(1, "Consent form not available"));
+            if (callback != null) {
+                callback.onConsentFormError(new FormError(1, "Consent form not available"));
+            }
             return;
         }
 
         UserMessagingPlatform.loadConsentForm(
                 context,
-                consentForm -> {
-                    this.consentForm = consentForm;
+                loadedForm -> {
+                    this.consentForm = loadedForm;
+                    loadedForm.show(activity, dismissError -> {
+                        notifyChanged();
+                        if (onDismissed != null) {
+                            onDismissed.run();
+                        }
+                        if (dismissError != null && callback != null) {
+                            callback.onConsentFormError(dismissError);
+                        }
+                    });
                 },
                 loadError -> {
-                    SDKLogger.e(TAG, "Failed to load consent form: " + loadError.getMessage());
-                    callback.onConsentFormError(new FormError(1, "Failed to load consent form"));
+                    SDKLogger.e(TAG, "Failed to load consent form");
+                    if (callback != null) {
+                        callback.onConsentFormError(new FormError(1, "Failed to load consent form"));
+                    }
                 });
+    }
+
+    public void setDebugConsentGeography(boolean enabled) {
+        this.debugConsentGeography = enabled;
     }
 
     /**
@@ -139,7 +223,8 @@ public class ConsentManager {
      * @return GDPR consent string or empty string if not available
      */
     public String getGdprConsentString() {
-        return sharedPreferences.getString(PREF_IABTCF_TCSTRING, "");
+        String value = currentSnapshot().tcString;
+        return value != null ? value : "";
     }
 
     /**
@@ -148,7 +233,8 @@ public class ConsentManager {
      * @return 1 if GDPR applies, 0 if not, -1 if unknown
      */
     public int getGdprApplies() {
-        return sharedPreferences.getInt(PREF_IABTCF_GDPRAPPLIES, -1);
+        Integer value = currentSnapshot().gdprApplies;
+        return value != null ? value : -1;
     }
 
     /**
@@ -157,7 +243,8 @@ public class ConsentManager {
      * @return Additional consent string or empty string if not available
      */
     public String getAdditionalConsent() {
-        return sharedPreferences.getString(PREF_IABTCF_ADDTLCONSENT, "");
+        String value = currentSnapshot().additionalConsent;
+        return value != null ? value : "";
     }
 
     /**
@@ -166,7 +253,8 @@ public class ConsentManager {
      * @return GPP string or empty string if not available
      */
     public String getGppString() {
-        return sharedPreferences.getString(PREF_IABGPP_HDR_GPPSTRING, "");
+        String value = currentSnapshot().gppString;
+        return value != null ? value : "";
     }
 
     /**
@@ -175,17 +263,52 @@ public class ConsentManager {
      * @return US Privacy string or default value if not available
      */
     public String getUsPrivacyString() {
-        return sharedPreferences.getString(PREF_US_PRIVACY_STRING, "");
+        String value = currentSnapshot().usPrivacy;
+        return value != null ? value : "";
+    }
+
+    public boolean isConsentRequired() {
+        try {
+            return consentInformation().getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * @return true when the user has obtained consent via UMP or stored IAB consent strings
+     */
+    public boolean hasAdsConsent() {
+        try {
+            if (consentInformation().getConsentStatus() == ConsentInformation.ConsentStatus.OBTAINED) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        String tcString = getGdprConsentString();
+        return tcString != null && !tcString.isEmpty();
+    }
+
+  public boolean hasAnalyticsConsent() {
+        return hasAdsConsent();
     }
 
     /**
      * Reset consent information (for testing purposes)
      */
     public void resetConsent() {
-        consentInformation.reset();
-        sharedPreferences.edit().clear().apply();
+        try {
+            consentInformation().reset();
+        } catch (Throwable ignored) {
+            SDKLogger.w(TAG, "UMP consent reset failed");
+        }
+        synchronized (this) {
+            mockActive = false;
+            mockSnapshot = CmpSnapshot.empty();
+        }
         isConsentFormAvailable.set(false);
-        SDKLogger.d(TAG, "Consent information reset");
+        notifyChanged();
+        SDKLogger.d(TAG, "Consent mock cleared; CMP preferences were not rewritten");
     }
 
     /**
@@ -194,32 +317,24 @@ public class ConsentManager {
      */
     public void setMockConsentData(boolean gdprApplies, String gdprConsent, String additionalConsent, String gppString,
             String usPrivacy) {
-        SharedPreferences.Editor editor = sharedPreferences.edit();
-
-        if (gdprApplies) {
-            editor.putInt(PREF_IABTCF_GDPRAPPLIES, 1);
-        } else {
-            editor.putInt(PREF_IABTCF_GDPRAPPLIES, 0);
+        synchronized (this) {
+            mockActive = true;
+            mockSnapshot = new CmpSnapshot(
+                    gdprApplies ? 1 : 0,
+                    blankToNull(gdprConsent),
+                    blankToNull(additionalConsent),
+                    blankToNull(gppString),
+                    blankToNull(usPrivacy));
         }
+        notifyChanged();
+        SDKLogger.d(TAG, "In-memory mock consent enabled; CMP storage was not modified");
+    }
 
-        if (gdprConsent != null && !gdprConsent.isEmpty()) {
-            editor.putString(PREF_IABTCF_TCSTRING, gdprConsent);
+    private static String blankToNull(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
         }
-
-        if (additionalConsent != null && !additionalConsent.isEmpty()) {
-            editor.putString(PREF_IABTCF_ADDTLCONSENT, additionalConsent);
-        }
-
-        if (gppString != null && !gppString.isEmpty()) {
-            editor.putString(PREF_IABGPP_HDR_GPPSTRING, gppString);
-        }
-
-        if (usPrivacy != null && !usPrivacy.isEmpty()) {
-            editor.putString(PREF_US_PRIVACY_STRING, usPrivacy);
-        }
-
-        editor.apply();
-        SDKLogger.d(TAG, "Mock consent data set for testing");
+        return value;
     }
 
     /**
@@ -245,24 +360,6 @@ public class ConsentManager {
     }
 
     /**
-     * Store consent data in SharedPreferences
-     * This method should be called when consent is obtained
-     */
-    private void storeConsentData() {
-        SharedPreferences.Editor editor = sharedPreferences.edit();
-
-        editor.putString(PREF_IABTCF_TCSTRING, getGdprConsentString());
-        editor.putInt(PREF_IABTCF_GDPRAPPLIES, getGdprApplies());
-        editor.putString(PREF_IABTCF_ADDTLCONSENT, getAdditionalConsent());
-        editor.putString(PREF_IABGPP_HDR_GPPSTRING, getGppString());
-
-        editor.putString(PREF_US_PRIVACY_STRING, getUsPrivacyString());
-
-        editor.apply();
-        SDKLogger.d(TAG, "Consent data stored in SharedPreferences");
-    }
-
-    /**
      * Callback for consent information updates
      */
     public interface ConsentInfoUpdateCallback {
@@ -277,44 +374,19 @@ public class ConsentManager {
     }
 
     /**
-     * @return true when UMP reports that consent is still required from the user
-     */
-    public boolean isConsentRequired() {
-        return consentInformation.getConsentStatus() == ConsentInformation.ConsentStatus.REQUIRED;
-    }
-
-    /**
-     * @return true when the user has obtained consent via UMP or stored IAB consent strings
-     */
-    public boolean hasAdsConsent() {
-        if (consentInformation.getConsentStatus() == ConsentInformation.ConsentStatus.OBTAINED) {
-            return true;
-        }
-        String tcString = getGdprConsentString();
-        return tcString != null && !tcString.isEmpty();
-    }
-
-    /**
-     * Analytics consent follows the same UMP / IAB signals as ads in this SDK integration.
-     */
-    public boolean hasAnalyticsConsent() {
-        return hasAdsConsent();
-    }
-
-    /**
      * Get a summary of current consent status for debugging
      *
      * @return String representation of consent status
      */
     public String getConsentSummary() {
+        CmpSnapshot snapshot = currentSnapshot();
         StringBuilder summary = new StringBuilder();
-        summary.append("GDPR Applies: ").append(getGdprApplies()).append("\n");
-        summary.append("GDPR Consent: ").append(getGdprConsentString()).append("\n");
-        summary.append("Additional Consent: ").append(getAdditionalConsent()).append("\n");
-        summary.append("GPP String: ").append(getGppString()).append("\n");
-        summary.append("US Privacy: ").append(getUsPrivacyString()).append("\n");
-        summary.append("Form Available: ").append(isConsentFormAvailable.get());
-
+        summary.append("gdpr=").append(snapshot.gdprApplies == null ? "unknown" : snapshot.gdprApplies).append('\n');
+        summary.append("tcString=").append(snapshot.tcString == null ? "absent" : "present").append('\n');
+        summary.append("additionalConsent=").append(snapshot.additionalConsent == null ? "absent" : "present").append('\n');
+        summary.append("gpp=").append(snapshot.gppString == null ? "absent" : "present").append('\n');
+        summary.append("usPrivacy=").append(snapshot.usPrivacy == null ? "absent" : "present").append('\n');
+        summary.append("formAvailable=").append(isConsentFormAvailable.get());
         return summary.toString();
     }
 }

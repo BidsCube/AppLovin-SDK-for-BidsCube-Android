@@ -52,6 +52,23 @@ public class BidscubeSDK {
         mediationAdapterVersion = adapterVersion != null ? adapterVersion : "";
     }
 
+    /** Current runtime {@link SDKConfig} after init or {@link #updateRuntimeConfig(SDKConfig)}. */
+    public static SDKConfig getRuntimeConfig() {
+        if (sdkInstance instanceof BidscubeSDKImpl) {
+            return ((BidscubeSDKImpl) sdkInstance).getConfig();
+        }
+        return null;
+    }
+
+    /**
+     * Updates privacy/logging fields on the active SDK instance (same instance MAX uses for loads).
+     */
+    public static void updateRuntimeConfig(SDKConfig config) {
+        if (sdkInstance instanceof BidscubeSDKImpl) {
+            ((BidscubeSDKImpl) sdkInstance).setConfig(config);
+        }
+    }
+
     /**
      * Minimal integration: default production SSP host, auto-detected app id/name/version/UA from the host app.
      * For custom SSP host, logging, or consent overrides use {@link #initialize(Context, SDKConfig)}.

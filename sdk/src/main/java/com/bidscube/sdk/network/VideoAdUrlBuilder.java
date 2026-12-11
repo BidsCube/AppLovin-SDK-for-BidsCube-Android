@@ -28,17 +28,13 @@ public class VideoAdUrlBuilder {
                .appendQueryParameter("name", deviceInfo.getAppName())
                .appendQueryParameter("app_version", deviceInfo.getAppVersion() != null ? deviceInfo.getAppVersion() : "");
 
-        builder.appendQueryParameter("ifa", deviceInfo.getIfa())
-               .appendQueryParameter("dnt", String.valueOf(deviceInfo.getDnt()))
-               .appendQueryParameter("app_store_url", deviceInfo.getAppStoreUrl())
+        builder.appendQueryParameter("app_store_url", deviceInfo.getAppStoreUrl())
                .appendQueryParameter("ua", deviceInfo.getUserAgent())
                .appendQueryParameter("language", deviceInfo.getLanguage())
                .appendQueryParameter("deviceWidth", String.valueOf(deviceInfo.getDeviceWidth()))
                .appendQueryParameter("deviceHeight", String.valueOf(deviceInfo.getDeviceHeight()));
 
-        SspAdUriHelper.appendConsentIfKnown(builder, deviceInfo);
         SspAdUriHelper.appendUserIdIfPresent(builder, deviceInfo);
-        
-        return builder.build();
+        return PrivacyQuery.appendTo(builder, deviceInfo, false);
     }
 }

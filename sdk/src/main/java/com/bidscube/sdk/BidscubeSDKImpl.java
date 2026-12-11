@@ -11,6 +11,7 @@ import com.bidscube.sdk.config.SDKConfig;
 import com.bidscube.sdk.errors.AdErrorCode;
 import com.bidscube.sdk.consent.ConsentManager;
 import com.bidscube.sdk.device.providers.DeviceInfoProvider;
+import com.bidscube.sdk.httpProvider.HttpProvider;
 import com.bidscube.sdk.interfaces.AdCallback;
 import com.bidscube.sdk.interfaces.ConsentCallback;
 import com.bidscube.sdk.interfaces.IBidscubeSDK;
@@ -26,6 +27,8 @@ import com.bidscube.sdk.utils.SDKLogger;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Main implementation of Bidscube SDK
@@ -46,6 +49,11 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
     private ConsentManager consentManager;
     private boolean isInitialized = false;
     private final List<InitializationCallback> pendingInitCallbacks = new ArrayList<>();
+    private final ExecutorService adRequestExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "bidscube-ad-request");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Override
     public void initialize(Context context, SDKConfig config) {
@@ -91,6 +99,8 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
 
             deviceInfoProvider = new DeviceInfoProvider(context, config);
             consentManager = deviceInfoProvider.getConsentManager();
+            deviceInfoProvider.setDeviceInfoListener(this::publishDeviceInfo);
+            HttpProvider.setPrivacyStateSupplier(deviceInfoProvider::currentPrivacy);
 
             deviceInfoProvider.getDeviceInfoAsync(deviceInfo -> {
                 this.deviceInfo = deviceInfo;
@@ -195,7 +205,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
             }
 
             ImageAdType imageAdType = new ImageAdType(placementId);
-            String url = imageAdType.buildRequestUrl(deviceInfo).toString();
+            String url = imageAdType.buildRequestUrl(requestDeviceInfo()).toString();
             Log.i(INTEGRATION, "showImageAd: placement=" + placementId + " requestUrl=" + url);
 
             adDisplayManager.showImageAdWithResponsePosition(placementId, url, callback);
@@ -247,7 +257,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
             }
 
             VideoAdType videoAdType = new VideoAdType(placementId);
-            String url = videoAdType.buildRequestUrl(deviceInfo).toString();
+            String url = videoAdType.buildRequestUrl(requestDeviceInfo()).toString();
             Log.i(INTEGRATION, "showInterstitialVideoAd: placement=" + placementId + " requestUrl=" + url);
 
             adDisplayManager.showVideoAdWithResponsePosition(placementId, url, VideoAdFormat.INTERSTITIAL, callback);
@@ -275,7 +285,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
             }
 
             VideoAdType videoAdType = new VideoAdType(placementId);
-            String url = videoAdType.buildRequestUrl(deviceInfo).toString();
+            String url = videoAdType.buildRequestUrl(requestDeviceInfo()).toString();
             Log.i(INTEGRATION, "showRewardedVideoAd: placement=" + placementId + " requestUrl=" + url);
 
             adDisplayManager.showVideoAdWithResponsePosition(placementId, url, VideoAdFormat.REWARDED, callback);
@@ -295,17 +305,19 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
         if (callback != null) {
             callback.onAdLoading(placementId);
         }
-        try {
-            VideoAdType videoAdType = new VideoAdType(placementId);
-            String url = videoAdType.buildRequestUrl(deviceInfo).toString();
-            adDisplayManager.preloadVideoAd(placementId, url, VideoAdFormat.INTERSTITIAL, callback);
-        } catch (Exception e) {
-            SDKLogger.e(TAG, "Failed to preload interstitial video ad: " + e.getMessage(), e);
-            if (callback != null) {
-                callback.onAdFailed(placementId, AdErrorCode.fromException(e),
-                        "Failed to preload interstitial video ad: " + AdErrorCode.messageFor(e));
+        adRequestExecutor.execute(() -> {
+            try {
+                VideoAdType videoAdType = new VideoAdType(placementId);
+                String url = videoAdType.buildRequestUrl(requestDeviceInfo()).toString();
+                adDisplayManager.preloadVideoAd(placementId, url, VideoAdFormat.INTERSTITIAL, callback);
+            } catch (Exception e) {
+                SDKLogger.e(TAG, "Failed to preload interstitial video ad: " + e.getMessage(), e);
+                if (callback != null) {
+                    callback.onAdFailed(placementId, AdErrorCode.fromException(e),
+                            "Failed to preload interstitial video ad: " + AdErrorCode.messageFor(e));
+                }
             }
-        }
+        });
     }
 
     @Override
@@ -314,17 +326,19 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
         if (callback != null) {
             callback.onAdLoading(placementId);
         }
-        try {
-            VideoAdType videoAdType = new VideoAdType(placementId);
-            String url = videoAdType.buildRequestUrl(deviceInfo).toString();
-            adDisplayManager.preloadVideoAd(placementId, url, VideoAdFormat.REWARDED, callback);
-        } catch (Exception e) {
-            SDKLogger.e(TAG, "Failed to preload rewarded video ad: " + e.getMessage(), e);
-            if (callback != null) {
-                callback.onAdFailed(placementId, AdErrorCode.fromException(e),
-                        "Failed to preload rewarded video ad: " + AdErrorCode.messageFor(e));
+        adRequestExecutor.execute(() -> {
+            try {
+                VideoAdType videoAdType = new VideoAdType(placementId);
+                String url = videoAdType.buildRequestUrl(requestDeviceInfo()).toString();
+                adDisplayManager.preloadVideoAd(placementId, url, VideoAdFormat.REWARDED, callback);
+            } catch (Exception e) {
+                SDKLogger.e(TAG, "Failed to preload rewarded video ad: " + e.getMessage(), e);
+                if (callback != null) {
+                    callback.onAdFailed(placementId, AdErrorCode.fromException(e),
+                            "Failed to preload rewarded video ad: " + AdErrorCode.messageFor(e));
+                }
             }
-        }
+        });
     }
 
     @Override
@@ -333,17 +347,19 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
         if (callback != null) {
             callback.onAdLoading(placementId);
         }
-        try {
-            ImageAdType imageAdType = new ImageAdType(placementId);
-            String url = imageAdType.buildRequestUrl(deviceInfo).toString();
-            adDisplayManager.preloadImageAd(placementId, url, callback);
-        } catch (Exception e) {
-            SDKLogger.e(TAG, "Failed to preload image ad: " + e.getMessage(), e);
-            if (callback != null) {
-                callback.onAdFailed(placementId, AdErrorCode.fromException(e),
-                        "Failed to preload image ad: " + AdErrorCode.messageFor(e));
+        adRequestExecutor.execute(() -> {
+            try {
+                ImageAdType imageAdType = new ImageAdType(placementId);
+                String url = imageAdType.buildRequestUrl(requestDeviceInfo()).toString();
+                adDisplayManager.preloadImageAd(placementId, url, callback);
+            } catch (Exception e) {
+                SDKLogger.e(TAG, "Failed to preload image ad: " + e.getMessage(), e);
+                if (callback != null) {
+                    callback.onAdFailed(placementId, AdErrorCode.fromException(e),
+                            "Failed to preload image ad: " + AdErrorCode.messageFor(e));
+                }
             }
-        }
+        });
     }
 
     @Override
@@ -368,7 +384,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
 
         try {
             NativeAdType nativeAdType = new NativeAdType(placementId);
-            String url = nativeAdType.buildRequestUrl(deviceInfo).toString();
+            String url = nativeAdType.buildRequestUrl(requestDeviceInfo()).toString();
 
             // Determine display mode based on response position
             AdPosition effectivePosition = adDisplayManager.getEffectiveAdPosition();
@@ -419,7 +435,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
 
         try {
             ImageAdType imageAdType = new ImageAdType(placementId);
-            String url = imageAdType.buildRequestUrl(deviceInfo).toString();
+            String url = imageAdType.buildRequestUrl(requestDeviceInfo()).toString();
 
             return adDisplayManager.getImageAdView(placementId, url, callback);
 
@@ -441,7 +457,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
 
         try {
             VideoAdType videoAdType = new VideoAdType(placementId);
-            String url = videoAdType.buildRequestUrl(deviceInfo).toString();
+            String url = videoAdType.buildRequestUrl(requestDeviceInfo()).toString();
 
             return adDisplayManager.getVideoAdView(placementId, url, callback);
 
@@ -463,7 +479,7 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
 
         try {
             NativeAdType nativeAdType = new NativeAdType(placementId);
-            String url = nativeAdType.buildRequestUrl(deviceInfo).toString();
+            String url = nativeAdType.buildRequestUrl(requestDeviceInfo()).toString();
 
             return adDisplayManager.getNativeAdView(placementId, url, callback);
 
@@ -517,6 +533,11 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
             adDisplayManager.clearPreloadCache();
             adDisplayManager.cleanup();
         }
+        if (deviceInfoProvider != null) {
+            deviceInfoProvider.unregister();
+        }
+        HttpProvider.setPrivacyStateSupplier(null);
+        adRequestExecutor.shutdownNow();
         isInitialized = false;
         deviceInfoProvider = null;
         synchronized (pendingInitCallbacks) {
@@ -658,5 +679,32 @@ public class BidscubeSDKImpl implements IBidscubeSDK {
 
     public void setConfig(SDKConfig config) {
         this.config = config;
+        if (config != null) {
+            SDKLogger.setLoggingEnabled(config.isEnableLogging());
+        }
+        if (deviceInfoProvider != null) {
+            deviceInfoProvider.updateConfig(config);
+            publishDeviceInfo(deviceInfoProvider.snapshotForRequest());
+            deviceInfoProvider.getDeviceInfoAsync(this::publishDeviceInfo);
+        }
+    }
+
+    private DeviceInfo requestDeviceInfo() {
+        if (deviceInfoProvider == null) {
+            return deviceInfo;
+        }
+        DeviceInfo fresh = deviceInfoProvider.snapshotForRequest(true);
+        publishDeviceInfo(fresh);
+        return fresh;
+    }
+
+    private void publishDeviceInfo(DeviceInfo fresh) {
+        if (fresh == null) {
+            return;
+        }
+        this.deviceInfo = fresh;
+        if (adDisplayManager != null) {
+            adDisplayManager.setDeviceInfo(fresh);
+        }
     }
 }

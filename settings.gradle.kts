@@ -15,6 +15,7 @@ pluginManagement {
 rootProject.name = "bidscube-sdk"
 include(":sdk")
 include(":applovin-adapter")
+include(":maven-consumer-check")
 val testAppDir = file("../bidscube-testapp-android")
 if (testAppDir.exists()) {
     include(":bidscube-testapp-android")

@@ -6,6 +6,7 @@ import com.bidscube.sdk.config.SDKConfig;
 import com.bidscube.sdk.models.DeviceInfo;
 import com.bidscube.sdk.network.SspAdUriHelper;
 import com.bidscube.sdk.network.TrackerPinger;
+import com.bidscube.sdk.utils.LogRedactor;
 import com.bidscube.sdk.utils.SDKLogger;
 
 /**
@@ -15,15 +16,11 @@ import com.bidscube.sdk.utils.SDKLogger;
 public final class SdkStatsReporter {
 
     private static final String TAG = "SdkStatsReporter";
-    /** First path segment on the stats host, e.g. {@code https://stats.example.com/collect?…}. */
     private static final String PATH_COLLECT = "collect";
 
     private SdkStatsReporter() {
     }
 
-    /**
-     * Fires after SDK async init completes (DeviceInfo ready). No-op without stats authority.
-     */
     public static void reportSdkInit(SDKConfig config, DeviceInfo deviceInfo) {
         if (config == null || deviceInfo == null) {
             return;
@@ -34,9 +31,6 @@ public final class SdkStatsReporter {
                 "ad_host", safe(deviceInfo.getAdRequestAuthority()));
     }
 
-    /**
-     * Fires on ad pipeline failures (network, parse, empty creative). No-op without stats authority.
-     */
     public static void reportAdFailure(SDKConfig config, String placementId, String format, String detail) {
         if (config == null) {
             return;
@@ -44,7 +38,7 @@ public final class SdkStatsReporter {
         report(config, "ad_fail",
                 "pid", safe(placementId),
                 "fmt", safe(format),
-                "detail", truncate(safe(detail), 400));
+                "detail", truncate(redactDetail(safe(detail)), 400));
     }
 
     private static void report(SDKConfig config, String event, String... queryPairs) {
@@ -63,11 +57,18 @@ public final class SdkStatsReporter {
                 }
             }
             String url = b.build().toString();
-            SDKLogger.d(TAG, "optional stats: " + url);
+            SDKLogger.d(TAG, LogRedactor.formatUrl("optional stats", url));
             TrackerPinger.pingUrl("sdk.stats", url);
         } catch (Exception e) {
             SDKLogger.w(TAG, "optional stats skipped: " + e.getMessage());
         }
+    }
+
+    static String redactDetail(String detail) {
+        if (detail == null || detail.isEmpty()) {
+            return detail;
+        }
+        return detail.replaceAll("(?i)(ifa|user_id|userid|gdpr_consent|us_privacy|ccpa)=[^&\\s\"']+", "$1=[redacted]");
     }
 
     private static String safe(String s) {

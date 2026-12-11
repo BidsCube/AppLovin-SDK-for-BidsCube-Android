@@ -19,29 +19,30 @@ public class DeviceInfo {
     private final String ifa;
     private final int dnt;
     private final String appVersion;
-
-    private final int gdpr;
-    private final String gdprConsent;
-    private final String usPrivacy;
-    private final boolean coppa;
-    /** HTTPS authority (host[:port]) for ad request URLs, e.g. ssp-bcc-ads.com */
-    private final String adRequestAuthority;
-    /** Optional publisher user id for {@code user_id} query parameter. */
     private final String userId;
 
-    private static final int DEFAULT_GDPR = -1;
-    private static final String DEFAULT_GDPR_CONSENT = "";
-    private static final String DEFAULT_US_PRIVACY = "";
-    private static final boolean DEFAULT_COPPA = false;
+    /** {@code null} means applicability is unknown and must not be sent as {@code gdpr=-1}. */
+    private final Integer gdpr;
+    private final String gdprConsent;
+    private final String usPrivacy;
+    /** {@code null} means unset and must not be sent as {@code coppa=0} by default. */
+    private final Boolean coppa;
+    private final String adRequestAuthority;
 
-    /**
-     * Full constructor with all fields.
-     */
     public DeviceInfo(String bundle, String appName, String appStoreUrl, String language,
-                      int deviceWidth, int deviceHeight, String userAgent, String ifa,
-                      int dnt, String appVersion,
-                      int gdpr, String gdprConsent, String usPrivacy, boolean coppa,
-                      String adRequestAuthority, String userId) {
+            int deviceWidth, int deviceHeight, String userAgent, String ifa,
+            int dnt, String appVersion, String userId,
+            Integer gdpr, String gdprConsent, String usPrivacy, Boolean coppa) {
+        this(bundle, appName, appStoreUrl, language, deviceWidth, deviceHeight,
+                userAgent, ifa, dnt, appVersion, userId, gdpr, gdprConsent, usPrivacy, coppa,
+                DEFAULT_AD_REQUEST_AUTHORITY);
+    }
+
+    public DeviceInfo(String bundle, String appName, String appStoreUrl, String language,
+            int deviceWidth, int deviceHeight, String userAgent, String ifa,
+            int dnt, String appVersion, String userId,
+            Integer gdpr, String gdprConsent, String usPrivacy, Boolean coppa,
+            String adRequestAuthority) {
         this.bundle = bundle;
         this.appName = appName;
         this.appStoreUrl = appStoreUrl;
@@ -52,6 +53,7 @@ public class DeviceInfo {
         this.ifa = ifa;
         this.dnt = dnt;
         this.appVersion = appVersion;
+        this.userId = normalizeUserId(userId);
         this.gdpr = gdpr;
         this.gdprConsent = gdprConsent;
         this.usPrivacy = usPrivacy;
@@ -59,31 +61,29 @@ public class DeviceInfo {
         this.adRequestAuthority = adRequestAuthority != null && !adRequestAuthority.isEmpty()
                 ? adRequestAuthority
                 : DEFAULT_AD_REQUEST_AUTHORITY;
-        this.userId = normalizeUserId(userId);
     }
 
-    /**
-     * Full constructor with all fields (no user id).
-     */
+    /** @deprecated Prefer constructor with {@link Integer} gdpr and {@link Boolean} coppa. */
+    @Deprecated
     public DeviceInfo(String bundle, String appName, String appStoreUrl, String language,
-                      int deviceWidth, int deviceHeight, String userAgent, String ifa,
-                      int dnt, String appVersion,
-                      int gdpr, String gdprConsent, String usPrivacy, boolean coppa,
-                      String adRequestAuthority) {
+            int deviceWidth, int deviceHeight, String userAgent, String ifa,
+            int dnt, String appVersion,
+            int gdpr, String gdprConsent, String usPrivacy, boolean coppa,
+            String adRequestAuthority) {
         this(bundle, appName, appStoreUrl, language, deviceWidth, deviceHeight,
-                userAgent, ifa, dnt, appVersion, gdpr, gdprConsent, usPrivacy, coppa,
-                adRequestAuthority, null);
+                userAgent, ifa, dnt, appVersion, null,
+                gdpr < 0 ? null : gdpr,
+                gdprConsent,
+                usPrivacy,
+                coppa,
+                adRequestAuthority);
     }
 
-    /**
-     * Simplified constructor with GDPR/CCPA/COPPA defaults.
-     */
     public DeviceInfo(String bundle, String appName, String appStoreUrl, String language,
-                      int deviceWidth, int deviceHeight, String userAgent, String ifa,
-                      int dnt, String appVersion) {
+            int deviceWidth, int deviceHeight, String userAgent, String ifa,
+            int dnt, String appVersion) {
         this(bundle, appName, appStoreUrl, language, deviceWidth, deviceHeight,
-                userAgent, ifa, dnt, appVersion,
-                DEFAULT_GDPR, DEFAULT_GDPR_CONSENT, DEFAULT_US_PRIVACY, DEFAULT_COPPA,
+                userAgent, ifa, dnt, appVersion, null, null, null, null, null,
                 DEFAULT_AD_REQUEST_AUTHORITY);
     }
 
@@ -127,11 +127,13 @@ public class DeviceInfo {
         return appVersion;
     }
 
+    public String getUserId() {
+        return userId;
+    }
+
+    /** Wire value for {@code gdpr}, or null when applicability is unknown. */
     public String getGdpr() {
-        if (gdpr < 0) {
-            return "";
-        }
-        return String.valueOf(gdpr);
+        return gdpr == null ? null : String.valueOf(gdpr);
     }
 
     public String getGdprConsent() {
@@ -142,25 +144,22 @@ public class DeviceInfo {
         return usPrivacy;
     }
 
+    /** {@code "1"}, {@code "0"}, or null when COPPA was not set. */
     public String isCoppa() {
+        if (coppa == null) {
+            return null;
+        }
         return coppa ? "1" : "0";
     }
 
-    /**
-     * Host (and optional port) used for HTTPS ad requests to Bidscube SSP.
-     */
     public String getAdRequestAuthority() {
         return adRequestAuthority;
     }
 
-    public String getUserId() {
-        return userId;
-    }
-
     public DeviceInfo withUserId(String userId) {
         return new DeviceInfo(bundle, appName, appStoreUrl, language, deviceWidth, deviceHeight,
-                userAgent, ifa, dnt, appVersion, gdpr, gdprConsent, usPrivacy, coppa,
-                adRequestAuthority, userId);
+                userAgent, ifa, dnt, appVersion, userId, gdpr, gdprConsent, usPrivacy, coppa,
+                adRequestAuthority);
     }
 
     private static String normalizeUserId(String userId) {

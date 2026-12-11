@@ -8,7 +8,7 @@ plugins {
 }
 
 val skipSigning = (project.findProperty("skipSigning") as String?) == "true"
-val adapterVersion = System.getenv("BidscubeAdapterVersion") ?: "1.2.20"
+val adapterVersion = System.getenv("BidscubeAdapterVersion") ?: "1.2.21"
 
 android {
     namespace = "com.applovin.mediation.adapters.bidscube"
@@ -83,6 +83,8 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.mockito:mockito-core:5.14.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     add("liteNoVideoApi", project(":sdk"))
     add("webViewVideoApi", project(":sdk"))
     add("legacyMediaVideoApi", project(":sdk"))

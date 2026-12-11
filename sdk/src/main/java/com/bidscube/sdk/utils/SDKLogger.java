@@ -8,7 +8,7 @@ import android.util.Log;
  */
 public class SDKLogger {
 
-    private static boolean isLoggingEnabled = true; // Default to true for backward compatibility
+    private static boolean isLoggingEnabled = false;
     private static String defaultTag = "BidscubeSDK";
 
     /**

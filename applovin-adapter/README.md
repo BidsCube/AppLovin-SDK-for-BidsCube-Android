@@ -1,6 +1,6 @@
 # Bidscube + AppLovin MAX Integration
 
-**Adapter version 1.2.20** · Maven group `com.bidscube` (`v1.2.20`)
+**Adapter version 1.2.21** · Maven group `com.bidscube` (`v1.2.21`)
 
 AppLovin MAX mediation adapter for Bidscube SDK. Use Bidscube as a custom network in AppLovin MAX.
 
@@ -10,7 +10,7 @@ AppLovin MAX mediation adapter for Bidscube SDK. Use Bidscube as a custom networ
 
 - **Android** minSdk 24+
 - **AppLovin MAX SDK** 13.0.0+
-- **One** Bidscube adapter artifact at **1.2.20** for your video mode (see [Android AAR modes](#android-aar-modes))
+- **One** Bidscube adapter artifact at **1.2.21** for your video mode (see [Android AAR modes](#android-aar-modes))
 - AppLovin **SDK Key** and **Ad Units**
 - A MAX **Placement ID** per ad unit. Server parameter **`app_id`** is optional.
 
@@ -20,10 +20,10 @@ Pick **one** adapter artifact. Each bundles the matching Bidscube SDK runtime tr
 
 | Mode | Maven artifact | Video support |
 |------|----------------|---------------|
-| **LiteNoVideo** | `com.bidscube:applovin-bidscube-max-adapter-lite-no-video:1.2.20` | Banner / static image only; Native MAX is not supported |
-| **WebViewVideoNoDesugar** | `com.bidscube:applovin-bidscube-max-adapter-webview-video:1.2.20` | WebView / HTML5 |
-| **LegacyMediaVideoNoDesugar** | `com.bidscube:applovin-bidscube-max-adapter-legacy-media-video:1.2.20` | VideoView / MediaPlayer |
-| **FullWithVideo** | `com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.20` | Google IMA-based VAST playback |
+| **LiteNoVideo** | `com.bidscube:applovin-bidscube-max-adapter-lite-no-video:1.2.21` | Banner / static image only; Native MAX is not supported |
+| **WebViewVideoNoDesugar** | `com.bidscube:applovin-bidscube-max-adapter-webview-video:1.2.21` | WebView / HTML5 |
+| **LegacyMediaVideoNoDesugar** | `com.bidscube:applovin-bidscube-max-adapter-legacy-media-video:1.2.21` | VideoView / MediaPlayer |
+| **FullWithVideo** | `com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.21` | Google IMA-based VAST playback |
 
 The first three modes should **not** require `coreLibraryDesugaring` in the host app. **FullWithVideo** may require it. **FullWithVideo** uses Google IMA-based VAST playback; Media3 dependencies may be present transitively but IMA is the primary built-in player path.
 
@@ -45,7 +45,7 @@ repositories {
 
 dependencies {
     implementation 'com.applovin:applovin-sdk:13.0.0@aar'
-    implementation 'com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.20@aar'
+    implementation 'com.bidscube:applovin-bidscube-max-adapter-full-video:1.2.21@aar'
 }
 ```
 
@@ -54,10 +54,10 @@ dependencies {
 Build from this repository:
 
 ```bash
-export BidscubeVersion=1.2.20
-export BidscubeAdapterVersion=1.2.20
+export BidscubeVersion=1.2.21
+export BidscubeAdapterVersion=1.2.21
 ./gradlew :applovin-adapter:stageReleaseAars -PskipSigning=true
-# applovin-adapter/build/staged-aars/applovin-bidscube-max-adapter-*-1.2.20.aar
+# applovin-adapter/build/staged-aars/applovin-bidscube-max-adapter-*-1.2.21.aar
 ```
 
 Copy the AAR for your mode into `app/libs/` and add:
@@ -65,7 +65,7 @@ Copy the AAR for your mode into `app/libs/` and add:
 ```groovy
 dependencies {
     implementation 'com.applovin:applovin-sdk:13.0.0@aar'
-    implementation files('libs/applovin-bidscube-max-adapter-full-video-1.2.20.aar')
+    implementation files('libs/applovin-bidscube-max-adapter-full-video-1.2.21.aar')
 }
 ```
 
@@ -98,7 +98,7 @@ Use [AppLovin’s guide for custom SDK networks](https://support.axon.ai/en/max/
 
 The adapter reads an optional `app_id` from **Server Parameters**. The ad request uses the MAX **Placement ID** field.
 
-## Adapter behavior (1.2.20)
+## Adapter behavior (1.2.21)
 
 | MAX API | Bidscube SDK call | Notes |
 |---------|-------------------|--------|
@@ -114,6 +114,21 @@ Show failures are reported as MAX **display failed** when no cached creative exi
 ### Consent API
 
 `isConsentRequired()`, `hasAdsConsent()`, and `hasAnalyticsConsent()` read from Google UMP / IAB consent strings. When the SDK was initialized with application context (typical for MAX), call `BidscubeSDK.setDisplayActivity(activity)` before consent UI methods.
+
+### MAX privacy signals (custom network)
+
+On **initialize** and before every **load/show**, the adapter maps AppLovin MAX parameters into `SDKConfig` (without copying IAB strings into permanent config — CMP keys stay live in `SharedPreferences`):
+
+| MAX (`MaxAdapterParameters`) | SDK |
+|------------------------------|-----|
+| `hasUserConsent()` | `SDKConfig.hasUserConsent` — `null` = unknown (no AAID); `false` blocks AAID |
+| `isDoNotSell()` | `SDKConfig.doNotSell` — no synthetic `us_privacy` string |
+| `isAgeRestrictedUser() == true` | init/load/show fail; `coppa(true)` when SDK already running |
+| `isTesting()` / server `enable_logging` | `enableLogging` (production default **off**) |
+
+**Custom networks:** MAX may pass **`null`** for consent flags. BidsCube then runs **without AAID** until a non-null grant is available; IAB fields (`IABTCF_gdprApplies`, `IABTCF_TCString`, `IABUSPrivacy_String`) still come from the app CMP store on each request.
+
+**Child-directed apps:** when `isAgeRestrictedUser()` is true, the adapter does not initialize Bidscube / does not load ads. Publishers should also disable the Bidscube network for child users in MAX.
 
 ### OpenRTB 2.6
 
@@ -147,13 +162,13 @@ If OpenRTB 2.6 podded video is a release requirement, implement the OpenRTB resp
 
 ## Release
 
-- **Artifacts:** `com.bidscube:applovin-bidscube-max-adapter-*` (four variants at **1.2.20**)
-- **Version source:** `BidscubeAdapterVersion` env var, default `1.2.20`
+- **Artifacts:** `com.bidscube:applovin-bidscube-max-adapter-*` (four variants at **1.2.21**)
+- **Version source:** `BidscubeAdapterVersion` env var, default `1.2.21`
 - **Full maintainer guide:** [RELEASE.md](../RELEASE.md)
 
 ```bash
-export BidscubeVersion=1.2.20
-export BidscubeAdapterVersion=1.2.20
+export BidscubeVersion=1.2.21
+export BidscubeAdapterVersion=1.2.21
 ./gradlew clean stageAllReleaseAars -PskipSigning=true
 ```
 

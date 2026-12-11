@@ -35,6 +35,10 @@ public class SDKConfig {
     private final String gdprConsent;
     private final String usPrivacy;
     private final Boolean coppa;
+    /** Explicit integrator signal. Null means unknown, not a grant. */
+    private final Boolean hasUserConsent;
+    /** Explicit do-not-sell signal. The SDK does not synthesize a US Privacy string from this flag. */
+    private final Boolean doNotSell;
     /** HTTPS authority (host[:port]) for ad requests; default {@link #DEFAULT_AD_REQUEST_AUTHORITY}. */
     private final String adRequestAuthority;
     /**
@@ -69,6 +73,8 @@ public class SDKConfig {
         this.gdprConsent = builder.gdprConsent;
         this.usPrivacy = builder.usPrivacy;
         this.coppa = builder.coppa;
+        this.hasUserConsent = builder.hasUserConsent;
+        this.doNotSell = builder.doNotSell;
         this.adRequestAuthority = builder.adRequestAuthority != null && !builder.adRequestAuthority.isEmpty()
                 ? builder.adRequestAuthority
                 : DEFAULT_AD_REQUEST_AUTHORITY;
@@ -146,6 +152,14 @@ public class SDKConfig {
         return coppa;
     }
 
+    public Boolean getHasUserConsent() {
+        return hasUserConsent;
+    }
+
+    public Boolean getDoNotSell() {
+        return doNotSell;
+    }
+
     /**
      * Host (and optional port) for Bidscube SSP ad URLs, e.g. {@code ssp-bcc-ads.com} or {@code edge.example.com:8443}.
      */
@@ -204,12 +218,41 @@ public class SDKConfig {
         b.gdprConsent = this.gdprConsent;
         b.usPrivacy = this.usPrivacy;
         b.coppa = this.coppa;
+        b.hasUserConsent = this.hasUserConsent;
+        b.doNotSell = this.doNotSell;
         b.adRequestAuthority = this.adRequestAuthority;
         b.statsRequestAuthority = this.statsRequestAuthority;
         b.vastVideoPlayerFactory = this.vastVideoPlayerFactory;
         b.userId = userId;
         b.autoClose = this.autoClose;
         return b.build();
+    }
+
+    /** Returns a builder pre-filled with this configuration (for privacy / logging updates). */
+    public Builder toBuilder() {
+        Builder b = new Builder(null);
+        b.appId = this.appId;
+        b.packageName = this.packageName;
+        b.appName = this.appName;
+        b.appVersion = this.appVersion;
+        b.language = this.language;
+        b.userAgent = this.userAgent;
+        b.enableLogging = this.enableLogging;
+        b.enableDebugMode = this.enableDebugMode;
+        b.defaultAdTimeout = this.defaultAdTimeout;
+        b.defaultAdPosition = this.defaultAdPosition;
+        b.gdpr = this.gdpr;
+        b.gdprConsent = this.gdprConsent;
+        b.usPrivacy = this.usPrivacy;
+        b.coppa = this.coppa;
+        b.hasUserConsent = this.hasUserConsent;
+        b.doNotSell = this.doNotSell;
+        b.adRequestAuthority = this.adRequestAuthority;
+        b.statsRequestAuthority = this.statsRequestAuthority;
+        b.vastVideoPlayerFactory = this.vastVideoPlayerFactory;
+        b.userId = this.userId;
+        b.autoClose = this.autoClose;
+        return b;
     }
 
     /** Fallback app version label when PackageManager lookup fails; matches published AAR ({@link com.bidscube.sdk.BuildConfig#SDK_VERSION_NAME}). */
@@ -227,7 +270,7 @@ public class SDKConfig {
         private String appVersion;
         private String language = "en";
         private String userAgent;
-        private boolean enableLogging = true;
+        private boolean enableLogging = false;
         private boolean enableDebugMode = false;
         private int defaultAdTimeout = 15000;
         private String defaultAdPosition = "UNKNOWN";
@@ -237,6 +280,8 @@ public class SDKConfig {
         private String gdprConsent = null;
         private String usPrivacy = null;
         private Boolean coppa = null;
+        private Boolean hasUserConsent = null;
+        private Boolean doNotSell = null;
         private String adRequestAuthority = DEFAULT_AD_REQUEST_AUTHORITY;
         /** {@code null} = stats beacons disabled */
         private String statsRequestAuthority = null;
@@ -353,10 +398,29 @@ public class SDKConfig {
         }
 
         /**
-         * Enable or disable logging
+         * Enable or disable SDK diagnostic logging. Default is {@code false}.
+         * Logging never prints AAID, TC strings, US Privacy strings, or {@code user_id}.
          */
         public Builder enableLogging(boolean enableLogging) {
             this.enableLogging = enableLogging;
+            return this;
+        }
+
+        /**
+         * Explicit advertising-consent signal from the integrator (e.g. MAX {@code hasUserConsent}).
+         * {@code null} means unknown. Do not infer consent from a TC string.
+         */
+        public Builder hasUserConsent(Boolean hasUserConsent) {
+            this.hasUserConsent = hasUserConsent;
+            return this;
+        }
+
+        /**
+         * Explicit do-not-sell / do-not-share signal (e.g. MAX {@code isDoNotSell()}).
+         * {@code null} means the integrator did not set it.
+         */
+        public Builder doNotSell(Boolean doNotSell) {
+            this.doNotSell = doNotSell;
             return this;
         }
 

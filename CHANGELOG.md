@@ -2,6 +2,16 @@
 
 All notable changes to the Bidscube Android SDK and AppLovin MAX adapter are documented here.
 
+## [1.2.21] - 2026-12-11
+
+### Fixed
+
+- **MAX privacy / consent:** Map `hasUserConsent`, `isDoNotSell`, and age-restricted signals into runtime `SDKConfig` on init and each load; omit AAID when MAX passes `null` on custom networks. CMP strings (`IABTCF_*`, `IABUSPrivacy_String`) stay live from app prefs, not frozen at init.
+- **AAID policy (1.2.15 parity):** Fetch AAID only when consent, GDPR applicability, COPPA, and do-not-sell allow; re-check before HTTP and strip stale `ifa` from queued URLs (`IfaQueryGuard`). Ad URL assembly runs off the main thread; UI is not blocked for up to `AAID_WAIT_TIMEOUT_MS` (2500 ms).
+- **Logging / stats:** Production logging default off; redact AAID, TC/US privacy strings, and URLs in logs and optional stats `detail`.
+
+---
+
 ## [1.2.20] - 2026-11-03
 
 ### Fixed

@@ -37,6 +37,7 @@ public class VideoAdUrlBuilderConsentTest {
     }
 
     private static DeviceInfo device(int gdpr, String consent) {
+        Integer gdprParam = gdpr < 0 ? null : gdpr;
         return new DeviceInfo(
                 "com.publisher.game",
                 "Test Game",
@@ -48,11 +49,11 @@ public class VideoAdUrlBuilderConsentTest {
                 "test-ifa",
                 0,
                 "1.0.0",
-                gdpr,
+                null,
+                gdprParam,
                 consent,
                 "",
                 false,
-                DeviceInfo.DEFAULT_AD_REQUEST_AUTHORITY,
-                null);
+                DeviceInfo.DEFAULT_AD_REQUEST_AUTHORITY);
     }
 }

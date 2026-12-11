@@ -101,7 +101,7 @@ public class AdDisplayManager {
     private static final String TAG = "AdDisplayManager";
     private static final String INTEGRATION = "BidscubeIntegration";
     private final Context context;
-    private final DeviceInfo deviceInfo;
+    private volatile DeviceInfo deviceInfo;
     private final SDKConfig sdkConfig;
 
     private WebView currentBanner = null;
@@ -121,6 +121,12 @@ public class AdDisplayManager {
         this.context = context;
         this.deviceInfo = deviceInfo;
         this.sdkConfig = sdkConfig;
+    }
+
+    public void setDeviceInfo(DeviceInfo deviceInfo) {
+        if (deviceInfo != null) {
+            this.deviceInfo = deviceInfo;
+        }
     }
 
     private void reportAdStatFail(String placementId, String format, String message) {
